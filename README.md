@@ -1,5 +1,6 @@
 # Air Hockey
 
+[![Mechatron Prime CI](https://img.shields.io/endpoint?url=https%3A%2F%2Fthelio-nixos.tail66c90.ts.net%2Fbadges%2Fair_hockey.json&style=for-the-badge)](https://thelio-nixos.tail66c90.ts.net/mechatron-prime/)
 [![Test and publish the game](https://github.com/pmarreck/air_hockey/actions/workflows/pages.yml/badge.svg)](https://github.com/pmarreck/air_hockey/actions/workflows/pages.yml)
 
 A touch-first air hockey game for phones that two people in the same room can
