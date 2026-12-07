@@ -60,8 +60,85 @@ export function createCore(coreModule, coreMathModule) {
       const b = io();
       return [b[OPPONENT], b[OPPONENT + 1]];
     },
+    // Start this core's lockstep session (one per core), replacing any other.
+    // Buffer layouts match core/main.roc.
+    startSession({side, delay, freeze, window}) {
+      const b = io();
+      b[0] = side; b[1] = delay; b[2] = freeze; b[3] = window;
+      call(exports.air_session_start);
+      const event = kind => call(() => exports.air_session_event(kind));
+      const readState = base => {
+        const s = io();
+        return {tick: s[base], score: [s[base + 1], s[base + 2]], puck: Array.from(s.subarray(base + 3, base + 8)),
+          mallets: [[s[base + 8], s[base + 9]], [s[base + 10], s[base + 11]]]};
+      };
+      const writeState = (base, state) => {
+        const s = io();
+        s[base] = state.tick; s[base + 1] = state.score[0]; s[base + 2] = state.score[1];
+        s.set(state.puck, base + 3);
+        s[base + 8] = state.mallets[0][0]; s[base + 9] = state.mallets[0][1];
+        s[base + 10] = state.mallets[1][0]; s[base + 11] = state.mallets[1][1];
+      };
+      const readInputs = (slot, count) => {
+        const s = io(), inputs = [];
+        for (let i = 0; i < count; i++) inputs.push([s[slot + 2 * i], s[slot + 2 * i + 1]]);
+        return inputs;
+      };
+      const writeInputs = (slot, inputs) => {
+        const s = io();
+        inputs.forEach(([x, y], i) => { s[slot + 2 * i] = x; s[slot + 2 * i + 1] = y; });
+      };
+      return Object.freeze({
+        // A local touch sampled at timeline tick `tick`, in tenths of a millimeter.
+        schedule(tick, [x, y]) {
+          const s = io();
+          s[0] = tick; s[1] = x; s[2] = y;
+          event(1);
+        },
+        // The other peer's packet. Returns whether the checksums disagree.
+        receive(packet) {
+          const s = io();
+          s[0] = packet.ack; s[1] = packet.first; s[2] = packet.inputs.length;
+          s[3] = packet.check[0]; s[4] = packet.check[1];
+          writeInputs(5, packet.inputs);
+          event(2);
+          return io()[0] === 1;
+        },
+        frame(tick) {
+          io()[0] = tick;
+          event(3);
+          const s = io();
+          return {state: readState(0), status: STATUS[s[12]], confirmed: s[13], desync: s[14] === 1};
+        },
+        outgoing() {
+          event(4);
+          const s = io();
+          return {ack: s[0], first: s[1], inputs: readInputs(5, s[2]), check: [s[3], s[4]]};
+        },
+        snapshot() {
+          event(5);
+          const s = io(), hostCount = s[13];
+          return {state: readState(0), hostFirst: s[12], host: readInputs(16, hostCount),
+            guestFirst: s[14], guest: readInputs(16 + 2 * hostCount, s[15])};
+        },
+        restore(snapshot) {
+          const s = io();
+          writeState(0, snapshot.state);
+          s[12] = snapshot.hostFirst; s[13] = snapshot.host.length;
+          s[14] = snapshot.guestFirst; s[15] = snapshot.guest.length;
+          writeInputs(16, snapshot.host);
+          writeInputs(16 + 2 * snapshot.host.length, snapshot.guest);
+          event(6);
+        },
+      });
+    },
   });
 }
+
+const STATUS = ['live', 'frozen', 'predicting', 'stalled'];
+
+// Mallet targets travel as integer tenths of a millimeter.
+export const quantize = ([x, y]) => [Math.round(x * 10000), Math.round(y * 10000)];
 
 async function verified(name, expected) {
   const response = await fetch(new URL(name, import.meta.url));

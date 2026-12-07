@@ -21,7 +21,7 @@ export fn air_cr_exp(x: f64) callconv(.c) f64 {
     return core_math.cr_exp(x);
 }
 
-const io_len = 64;
+const io_len = 1024;
 var io: [io_len]f64 = @splat(0);
 
 export fn air_io_ptr() callconv(.c) [*]f64 {
@@ -40,6 +40,26 @@ export fn air_io_get(index: u64) callconv(.c) f64 {
 export fn air_io_set(index: u64, value: f64) callconv(.c) void {
     if (index >= io_len) @trap();
     io[@intCast(index)] = value;
+}
+
+// The lockstep session lives in Roc's heap as an opaque box. Roc consumes
+// the box it is given and returns the next one.
+extern fn roc_session_new() callconv(.c) *anyopaque;
+extern fn roc_session_event(session: *anyopaque, kind: u64) callconv(.c) *anyopaque;
+extern fn roc_session_drop(session: *anyopaque) callconv(.c) void;
+var session: ?*anyopaque = null;
+
+/// Start a session from the parameters in the exchange buffer, replacing any
+/// previous one.
+export fn air_session_start() callconv(.c) void {
+    if (session) |old| roc_session_drop(old);
+    session = roc_session_new();
+}
+
+/// Apply one session event; its arguments and results use the buffer.
+export fn air_session_event(kind: u32) callconv(.c) void {
+    const current = session orelse @trap();
+    session = roc_session_event(current, kind);
 }
 
 // Roc's deallocation callback gets no length, so every block records its

@@ -1,11 +1,19 @@
 platform ""
 	requires {
-		bot! : () => {},
+		[Session : session] for bot! : () => {},
+		session_event! : Session, U64 => Session,
+		session_new! : () => Session,
 		step! : () => {}
 	}
 	exposes [CoreMath, Io]
 	packages {}
-	provides { "roc_bot": bot_for_host!, "roc_step": step_for_host! }
+	provides {
+		"roc_bot": bot_for_host!,
+		"roc_session_drop": session_drop_for_host,
+		"roc_session_event": session_event_for_host!,
+		"roc_session_new": session_new_for_host!,
+		"roc_step": step_for_host!,
+	}
 	hosted {
 		"air_cr_exp": CoreMath.exp!,
 		"air_cr_hypot": CoreMath.hypot!,
@@ -17,7 +25,7 @@ platform ""
 		wasm32: {
 			inputs: ["host.wasm", app],
 			output: Shared,
-			exports: ["roc_step", "roc_bot", "air_io_ptr", "air_io_len"],
+			exports: ["roc_step", "roc_bot", "air_io_ptr", "air_io_len", "air_session_start", "air_session_event"],
 		},
 	}
 
@@ -29,3 +37,18 @@ step_for_host! = || step!()
 
 bot_for_host! : () => {}
 bot_for_host! = || bot!()
+
+# The host holds the session as an opaque box between calls and hands it back
+# with each event, so it never depends on the session's layout.
+session_new_for_host! : () => Box(Session)
+session_new_for_host! = || Box.box(session_new!())
+
+session_event_for_host! : Box(Session), U64 => Box(Session)
+session_event_for_host! = |boxed, kind| Box.box(session_event!(Box.unbox(boxed), kind))
+
+session_drop_for_host : Box(Session) -> {}
+session_drop_for_host = |_| {}
+
+# The `[Session : session] for` clause sits on `bot!` because Roc 0.1.0's
+# formatter sorts `requires` entries alphabetically, and the clause must stay
+# on the first entry for the header to parse.

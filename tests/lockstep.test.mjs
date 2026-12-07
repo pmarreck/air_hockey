@@ -1,0 +1,179 @@
+// Two Roc lockstep sessions as peers over a simulated network with seeded
+// latency, jitter, loss, duplication and reordering. Their confirmed
+// checksums must agree with each other and with a straight replay of the same
+// inputs through the JavaScript reference physics.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {test} from 'node:test';
+
+const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
+const asset = name => pathToFileURL(join(website, name));
+const [{compileCore}, {newMatch, createPhysics, TABLE}, {digest}, {createCore, quantize}] = await Promise.all(
+  ['core.mjs', 'physics.mjs', 'protocol.mjs', 'core-wasm.mjs'].map(name => import(asset(name))));
+const coreMathModule = new WebAssembly.Module(await readFile(new URL(asset('core-math.wasm'))));
+const coreModule = new WebAssembly.Module(await readFile(new URL(asset('core.wasm'))));
+const reference = createPhysics(compileCore(coreMathModule));
+const SETTINGS = {delay: 3, freeze: 4, window: 36};
+
+function generator(seed) {
+  let s = BigInt(seed);
+  return () => {
+    s = (s * 6364136223846793005n + 1442695040888963407n) & 0xffffffffffffffffn;
+    return Number(s >> 11n) / 2 ** 53;
+  };
+}
+const meters = ([x, y]) => [x / 10000, y / 10000];
+const hex = n => n.toString(16).padStart(8, '0');
+
+// Seeded touches for one side, mostly small moves with occasional jumps.
+function touches(side, seed, still = false) {
+  const random = generator(seed), low = side === 0 ? 0 : TABLE.middleY;
+  let at = side === 0 ? [.61, .34] : [.61, 2];
+  return () => {
+    if (still) return quantize(at);
+    if (random() < .08) at = [random() * TABLE.width, low + random() * TABLE.middleY];
+    else at = [Math.min(TABLE.width, Math.max(0, at[0] + (random() - .5) * .03)),
+      Math.min(low + TABLE.middleY, Math.max(low, at[1] + (random() - .5) * .03))];
+    return quantize(at);
+  };
+}
+
+// Runs both peers. `network(tick)` returns {loss, duplicate, latency()} or null
+// for a cut link. Returns each side's checksums, status counts and samples.
+function play({ticks, network, seed = 1, still = [false, false], after}) {
+  const peers = [0, 1].map(side => createCore(coreModule, coreMathModule).startSession({side, ...SETTINGS}));
+  const sample = [touches(0, seed * 2 + 1, still[0]), touches(1, seed * 2 + 2, still[1])];
+  const samples = [[], []], checks = [new Map(), new Map()], statuses = [{}, {}], shown = [[], []];
+  const random = generator(seed * 7 + 3);
+  let queue = [];
+  for (let tick = 1; tick <= ticks; tick++) {
+    for (const side of [0, 1]) {
+      const input = sample[side]();
+      samples[side][tick] = input;
+      peers[side].schedule(tick, input);
+      const packet = peers[side].outgoing();
+      if (packet.check[0] > 0) checks[side].set(packet.check[0], hex(packet.check[1]));
+      const link = network(tick);
+      if (!link || random() < link.loss) continue;
+      const copies = random() < link.duplicate ? 2 : 1;
+      for (let c = 0; c < copies; c++) queue.push({at: tick + link.latency(random), to: 1 - side, packet});
+    }
+    // Packets due now, in a shuffled order: delivery order is not send order.
+    const due = queue.filter(p => p.at <= tick).sort(() => random() - .5);
+    queue = queue.filter(p => p.at > tick);
+    for (const {to, packet} of due) peers[to].receive(packet);
+    for (const side of [0, 1]) {
+      const frame = peers[side].frame(tick);
+      statuses[side][frame.status] = (statuses[side][frame.status] ?? 0) + 1;
+      shown[side][tick] = frame;
+    }
+    after?.(tick, peers, shown);
+  }
+  return {peers, samples, checks, statuses, shown};
+}
+
+// The straight replay: each side's input for tick t is its starting position for
+// t <= delay and its touch sampled at timeline tick t - delay afterwards.
+function replayDigests(samples, ticks) {
+  const start = newMatch().mallets.map(quantize), digests = new Map(), states = [];
+  let state = newMatch();
+  for (let tick = 1; tick <= ticks; tick++) {
+    const input = side => tick <= SETTINGS.delay ? start[side] : samples[side][tick - SETTINGS.delay];
+    state = reference.step(state, [meters(input(0)), meters(input(1))]);
+    states[tick] = state;
+    if (tick % 60 === 0) digests.set(tick, digest(state));
+  }
+  return {digests, states};
+}
+
+const steady = latency => () => ({loss: 0, duplicate: 0, latency: () => latency});
+
+test('peers on a lossy, jittery network confirm the same states as a straight replay', () => {
+  const ticks = 1500;
+  const lossy = tick => tick > ticks - 120 ? steady(2)() : {loss: .2, duplicate: .1, latency: random => 1 + Math.floor(random() * 10)};
+  const run = play({ticks, network: lossy});
+  const {digests} = replayDigests(run.samples, ticks);
+  let compared = 0;
+  for (const [tick, expected] of digests) {
+    for (const side of [0, 1]) {
+      if (!run.checks[side].has(tick)) continue;
+      assert.equal(run.checks[side].get(tick), expected, `side ${side} tick ${tick}`);
+      compared++;
+    }
+  }
+  assert.ok(compared >= 40, `compared ${compared} checksums`);
+  for (const side of [0, 1]) {
+    assert.ok(run.statuses[side].frozen > 0 && run.statuses[side].predicting > 0, JSON.stringify(run.statuses[side]));
+    assert.equal(run.shown[side][ticks].desync, false);
+    assert.equal(run.shown[side][ticks].status, 'live');
+  }
+});
+
+test('a correct guess predicts exactly the state that is later confirmed', () => {
+  const ticks = 600;
+  // The guest holds still, so repeating its last input is always right.
+  const run = play({ticks, network: steady(8), still: [true, false]});
+  const {states} = replayDigests(run.samples, ticks);
+  let predicted = 0;
+  for (let tick = 1; tick <= ticks; tick++) {
+    const frame = run.shown[1][tick];
+    if (frame.status !== 'predicting') continue;
+    assert.equal(digest(frame.state), digest(states[tick]), `host prediction at tick ${tick}`);
+    predicted++;
+  }
+  assert.ok(predicted > 100, `${predicted} predicted frames`);
+});
+
+test('a cut link stalls after the prediction window and recovers', () => {
+  const ticks = 600;
+  const run = play({ticks, network: tick => (tick > 200 && tick <= 280 ? null : steady(2)())});
+  for (const side of [0, 1]) {
+    const stalled = run.shown[side].filter(frame => frame?.status === 'stalled');
+    assert.ok(stalled.length > 10, `side ${side} stalled ${stalled.length} frames`);
+    for (const frame of stalled) assert.equal(frame.state.tick, frame.confirmed + SETTINGS.window);
+    assert.equal(run.shown[side][ticks].status, 'live');
+  }
+  const {digests} = replayDigests(run.samples, ticks);
+  for (const side of [0, 1]) assert.equal(run.checks[side].get(540), digests.get(540));
+});
+
+test('a corrupted guest is caught by checksum and repaired from the host snapshot', () => {
+  const ticks = 900;
+  let corruptedAt = 0, detectedAt = 0, diverged = false;
+  const run = play({ticks, network: steady(2), after(tick, [guest, host], shown) {
+    if (tick === 300) {
+      // Deliberate divergence that play cannot erase: a goal resets the puck,
+      // so nudge the score instead.
+      const snap = host.snapshot();
+      snap.state.score[0] += 1;
+      guest.restore(snap);
+      corruptedAt = tick;
+    } else if (corruptedAt && !detectedAt) {
+      const [own, other] = [guest.outgoing().check, host.outgoing().check];
+      if (own[0] === other[0] && own[0] > corruptedAt && own[1] !== other[1]) diverged = true;
+      if (shown[0][tick].desync || shown[1][tick].desync) {
+        detectedAt = tick;
+        guest.restore(host.snapshot());
+      }
+    }
+  }});
+  assert.ok(diverged, 'the corrupted guest reported a different checksum');
+  assert.ok(detectedAt > corruptedAt && detectedAt <= corruptedAt + 70, `detected at ${detectedAt}`);
+  const {digests} = replayDigests(run.samples, ticks);
+  for (const tick of [780, 840]) {
+    for (const side of [0, 1]) assert.equal(run.checks[side].get(tick), digests.get(tick), `side ${side} tick ${tick}`);
+  }
+  assert.equal(run.shown[0][ticks].desync, false);
+  assert.equal(run.shown[1][ticks].desync, false);
+});
+
+test('acknowledgments keep each packet to the unacknowledged inputs', () => {
+  const run = play({ticks: 400, network: steady(3)});
+  for (const side of [0, 1]) {
+    const packet = run.peers[side].outgoing();
+    assert.ok(packet.inputs.length <= SETTINGS.delay + 3 + 2, `side ${side} sends ${packet.inputs.length} inputs`);
+    assert.ok(packet.ack >= 400 - 4, `side ${side} acknowledges ${packet.ack}`);
+  }
+});
