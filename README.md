@@ -59,10 +59,15 @@ that are connected only by Tailscale are not expected to pair, because
 Tailscale does not carry mDNS.
 
 An iPhone could not join a game hosted in Firefox on a Windows PC on the
-same home network, where Windows treated the PC's network adapter as a
-Public network. The suspected cause, not yet confirmed on those devices, is
-the Windows firewall blocking mDNS on Public networks, so neither browser
-could resolve the other's address.
+same home network. A packet capture showed the iPhone asking for the PC's
+mDNS names with no answer, and Firefox sending no mDNS on that network at
+all. Two settings on the PC caused it. Windows treated the network as
+Public, where Firefox's firewall rules (allowed on Private networks only)
+do not apply. And Firefox's mDNS service used a Hyper-V virtual adapter
+that Windows ranks above Wi-Fi. Edge on the same PC paired at once. To pair
+from Firefox on such a PC, add the game's host name to
+`media.peerconnection.ice.obfuscate_host_addresses.blocklist` in
+`about:config`; Firefox then offers that site its real local address.
 
 ### Install on a phone
 
