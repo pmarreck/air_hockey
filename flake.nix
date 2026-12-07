@@ -155,10 +155,13 @@
     } // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
       browser-check = pkgs.writeShellApplication {
         name = "air-hockey-browser-check";
-        runtimeInputs = [ pkgs.nodejs pkgs.qrencode ];
+        # util-linux and iproute2 give each player of tests/networks.mjs its
+        # own network namespace, without root.
+        runtimeInputs = [ pkgs.nodejs pkgs.qrencode pkgs.util-linux pkgs.iproute2 ];
         text = ''
           export AIR_HOCKEY_PRODUCT="$1" CHROMIUM=${pkgs.lib.getExe pkgs.chromium}
-          exec node ${./tests}/browser.mjs
+          node ${./tests}/browser.mjs
+          exec unshare --user --map-root-user --net node ${./tests}/networks.mjs
         '';
       };
       # Publishes a built site to this machine's tailnet; see ./serve-tailnet.

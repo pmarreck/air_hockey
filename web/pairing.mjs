@@ -31,6 +31,48 @@ function gathered(peer,signal) {
   });
 }
 
+// How long two peers may take to connect once both have the other's
+// description. On a shared network they connect within a second or two.
+export const CONNECT_MS = 15000;
+
+// Why a pair that did not connect failed, from its WebRTC statistics. Browsers
+// name their local addresses with mDNS names that only the same local network
+// can resolve; with no candidate pair, neither peer found an address for the
+// other. Candidate pairs that never succeeded mean something blocked the
+// connection between addresses that were found.
+export function unreachable(reports) {
+  return reports.some(report => report.type === 'candidate-pair')
+    ? 'Found the other device but could not connect to it. A firewall may be blocking the connection. Pair again to retry.'
+    : 'Could not find the other device on this network. Both need to be on the same local network. Pair again to retry.';
+}
+
+// Resolves once `peer` connects. Rejects, with the reason from `unreachable`,
+// if it fails or has not connected within `ms`.
+function connection(peer, signal, ms) {
+  return new Promise((resolve, reject) => {
+    const finish = async failed => {
+      clearTimeout(timeout);
+      peer.removeEventListener('connectionstatechange', check);
+      signal.removeEventListener('abort', abort);
+      if (!failed) return resolve();
+      let reason;
+      try { reason = unreachable([...(await peer.getStats()).values()]); }
+      catch { reason = unreachable([]); }
+      reject(new Error(reason));
+    };
+    const check = () => {
+      if (peer.connectionState === 'connected') finish(false);
+      else if (peer.connectionState === 'failed') finish(true);
+    };
+    const abort = () => { clearTimeout(timeout); reject(signal.reason); };
+    const timeout = setTimeout(() => finish(true), ms);
+    peer.addEventListener('connectionstatechange', check);
+    signal.addEventListener('abort', abort, {once: true});
+    if (signal.aborted) abort();
+    else check();
+  });
+}
+
 // The match uses two channels: reliable and ordered for control messages, and
 // unreliable and unordered for lockstep inputs, which repeat until
 // acknowledged, so a lost packet never holds up later ones. `onChannels`
@@ -62,9 +104,18 @@ export function newPair(role,onChannels,onStatus) {
     const endpoint='/'+result.room+'/answer';
     while (!signal.aborted) {
       const answer=await rpc(endpoint,{host:result.host,signal});
-      if (answer) { await peer.setRemoteDescription(answer); return; }
+      if (answer) {
+        await peer.setRemoteDescription(answer);
+        return connected();
+      }
       await new Promise(resolve => setTimeout(resolve,550));
     }
+  }
+  // Waits for the peers to connect. If they cannot, closes this peer (leaving
+  // `signal` alone, so the caller still reports the reason) and rejects.
+  async function connected() {
+    try { await connection(peer,signal,CONNECT_MS); }
+    catch (error) { if (!signal.aborted) peer.close(); throw error; }
   }
   async function join(room) {
     if (!valid(room)) throw new Error('Enter an invite link or room code');
@@ -73,6 +124,7 @@ export function newPair(role,onChannels,onStatus) {
     await peer.setLocalDescription(await peer.createAnswer());
     await gathered(peer,signal);
     await rpc(path+'/answer',{method:'POST',body:peer.localDescription,signal});
+    return connected();
   }
   async function connectionPath() {
     const states=await peer.getStats();

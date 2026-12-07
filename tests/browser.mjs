@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {launchChromium,until} from './chromium.mjs';
 import {fixture,replay} from './replay.mjs';
 
 const product=resolve(process.env.AIR_HOCKEY_PRODUCT), root=join(product,'share','air-hockey');
@@ -13,67 +12,9 @@ const server=await makeServer({root:join(root,'web')});
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const url='http://127.0.0.1:'+server.address().port;
-const home=await mkdtemp(join(tmpdir(),'air-hockey-browser-'));
 // Nix's network namespace only exposes loopback. Use real loopback ICE and DTLS.
-const child=spawn(process.env.CHROMIUM,['--headless=new','--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader',
-  '--remote-debugging-pipe','--allow-loopback-in-peer-connection','--no-first-run','--disable-background-timer-throttling','--disable-renderer-backgrounding',
-  '--disable-backgrounding-occluded-windows','--user-data-dir='+home,'about:blank'],{stdio:['ignore','ignore','pipe','pipe','pipe']});
-const exited=once(child,'exit');
-let stderr='';
-child.stderr.setEncoding('utf8').on('data',part=>{stderr=(stderr+part).slice(-6000);});
-const errors=[];
-let chunks='', sequence=0;
-const pending=new Map();
-for (const stream of [child.stdio[3],child.stdio[4]]) stream.on('error',error=>failPending(error));
-child.once('exit',(code,signal)=>failPending(new Error('Chromium exited '+(signal??code))));
-function failPending(error){
-  for(const waiter of pending.values()){clearTimeout(waiter.timeout);waiter.reject(new Error(error.message+'\n'+stderr));}
-  pending.clear();
-}
-child.stdio[4].setEncoding('utf8');
-child.stdio[4].on('data',chunk=>{
-  chunks+=chunk;
-  for(let index; (index=chunks.indexOf('\0'))!==-1;){
-    const message=JSON.parse(chunks.slice(0,index));
-    chunks=chunks.slice(index+1);
-    const waiter=pending.get(message.id);
-    if (waiter) {
-      pending.delete(message.id);
-      clearTimeout(waiter.timeout);
-      if (message.error) waiter.reject(new Error(message.error.message));
-      else waiter.resolve(message.result);
-    }
-    if (message.method==='Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description);
-  }
-});
-function send(method,params={},sessionId) {
-  return new Promise((resolve,reject)=>{
-    const id=++sequence;
-    const timeout=setTimeout(()=>{pending.delete(id);reject(new Error('Chromium did not answer '+method));},20000);
-    pending.set(id,{resolve,reject,timeout});
-    child.stdio[3].write(JSON.stringify({id,method,params,sessionId})+'\0');
-  });
-}
-const until=async (read,accept,name)=>{
-  const end=Date.now()+25000;
-  let found;
-  while(Date.now()<end) {
-    found=await read();
-    if(accept(found))return found;
-    await new Promise(resolve=>setTimeout(resolve,40));
-  }
-  throw new Error(name+' did not become ready. Last value: '+JSON.stringify(found));
-};
-async function browserPage() {
-  const {targetId}=await send('Target.createTarget',{url:'about:blank'});
-  const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
-  const cdp=(method,params)=>send(method,params,sessionId);
-  await cdp('Runtime.enable');
-  await cdp('Page.enable');
-  await cdp('Network.enable');
-  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
-  await cdp('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
-  await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`
+const chromium=await launchChromium({flags:['--allow-loopback-in-peer-connection']}), {errors}=chromium;
+const browserPage=()=>chromium.page(`
     const sendWire=RTCDataChannel.prototype.send;
     window.wire=[];window.ice=[];
     const Peer=window.RTCPeerConnection;
@@ -98,15 +39,7 @@ async function browserPage() {
       if (input&&random()<.1) return;
       setTimeout(()=>{if(this.readyState==='open')sendWire.call(this,value);},input?5+random()*25:15);
     };
-  `});
-  const evaluate=async expression=>{
-    const reply=await cdp('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
-    if(reply.exceptionDetails)throw new Error(reply.exceptionDetails.exception?.description??reply.exceptionDetails.text);
-    return reply.result.value;
-  };
-  const wait=(expression,name)=>until(()=>evaluate(expression),Boolean,name);
-  return {cdp,evaluate,wait,navigate:href=>cdp('Page.navigate',{url:href})};
-}
+  `);
 
 try {
   const host=await browserPage(), guest=await browserPage();
@@ -202,8 +135,6 @@ try {
   assert.deepEqual(errors,[]);
   console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, and offline practice');
 } finally {
-  await send('Browser.close').catch(()=>{});
-  await exited;
+  await chromium.close();
   await new Promise(resolve=>server.close(resolve));
-  await rm(home,{recursive:true,force:true});
 }

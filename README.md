@@ -50,9 +50,19 @@ use another port. The helper refuses the ports Funnel can open (443, 8443 and
 laid out like its own.
 
 Any tailnet device can load the game and play practice. Pairing uses no
-STUN or TURN, so it is expected to work between devices on the same local
-network. Pairing between devices on different networks that are connected
-only by Tailscale has not been tested.
+STUN or TURN relay, a deliberate choice for now, so the two devices must
+reach each other directly on one local network. Browsers hide their local
+addresses behind mDNS names that only that network can resolve. If the
+devices cannot find or reach each other within 15 seconds, both say which
+of the two went wrong instead of waiting. Devices on different networks
+that are connected only by Tailscale are not expected to pair, because
+Tailscale does not carry mDNS.
+
+An iPhone could not join a game hosted in Firefox on a Windows PC on the
+same home network, where Windows treated the PC's network adapter as a
+Public network. The suspected cause, not yet confirmed on those devices, is
+the Windows firewall blocking mDNS on Public networks, so neither browser
+could resolve the other's address.
 
 ### Install on a phone
 
@@ -113,7 +123,10 @@ offline cache finishes, then you can practice offline.
 - `server.mjs` serves the PWA and holds short-lived offer/answer rooms.
   It serves the invite QR and keeps the host polling token out of the
   invite. No simulation runs on the server. The network pilot uses no
-  STUN or TURN. The machines need a local route to each other. Each new
+  STUN or TURN. The machines need a local route to each other and must
+  resolve each other's mDNS names. `web/pairing.mjs` gives up 15 seconds
+  after both descriptions are exchanged and reports, from WebRTC's
+  statistics, whether no address pair was found or none connected. Each new
   connection or disconnect recovery uses a fresh invite.
 
 ## Handoff
@@ -123,7 +136,13 @@ CoreMath binaries: bit-exact parity with the reference physics, replay
 fixtures, lockstep peers over a simulated lossy network with desync
 repair, signaling, and icon assets. On Linux it also runs Chromium with two
 mobile-sized tabs playing in lockstep over WebRTC with injected delay and
-loss, touch input and offline reloading.
+loss, touch input and offline reloading. Then it runs each player's Chromium
+in its own network namespace, as separate devices
+([tests/networks.mjs](tests/networks.mjs)): on one virtual network the
+guest joins from the invite and both play in lockstep over a direct
+connection; on two networks that share only the server, both players are
+told within the deadline that the other device could not be found. The
+namespaces need unprivileged user namespaces.
 
 The simulation and lockstep core are Roc on a custom wasm platform, and the
 interface is Roc on Joy; Canvas, touch, WebRTC, pairing and the service
