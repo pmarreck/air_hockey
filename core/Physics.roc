@@ -1,8 +1,10 @@
 ## The fixed-step air hockey simulation in SI units: 120 ticks per second,
 ## four substeps each. Every floating-point operation follows the JavaScript
 ## reference in web/physics.mjs in the same order, so both produce the same
-## bits. Plain + - * / are IEEE-754 binary64 operations, the same instructions
-## CoreMath's Worth programs execute; hypot and exp come from CoreMath.
+## bits. Every rounding operation at run time is a CoreMath call: add!, sub!,
+## mul!, div!, hypot! and exp!. Negation, comparisons and conversions of small
+## integers are exact and stay native. Constants derived from literals at the
+## top level are evaluated when the core is compiled and ship as bytes.
 
 import pf.CoreMath
 
@@ -52,12 +54,24 @@ Physics :: [].{
 				return shoot!(puck, state.north)
 			}
 			if puck.vy < 0.0 {
-				return { x: puck.x, y: clamp(puck.y - 0.095, 0.13, 0.8) }
+				return { x: puck.x, y: clamp(sub!(puck.y, 0.095), 0.13, 0.8) }
 			}
 		}
-		{ x: clamp(puck.x + puck.vx * 0.17, 0.25, 0.97), y: 0.34 }
+		{ x: clamp(add!(puck.x, mul!(puck.vx, 0.17)), 0.25, 0.97), y: 0.34 }
 	}
 }
+
+add! : F64, F64 => F64
+add! = |a, b| CoreMath.add!(a, b)
+
+sub! : F64, F64 => F64
+sub! = |a, b| CoreMath.sub!(a, b)
+
+mul! : F64, F64 => F64
+mul! = |a, b| CoreMath.mul!(a, b)
+
+div! : F64, F64 => F64
+div! = |a, b| CoreMath.div!(a, b)
 
 Motion : { x : F64, y : F64, vx : F64, vy : F64 }
 
@@ -167,95 +181,95 @@ striker! : Physics.Point, Physics.Point, Bool, F64 => Motion
 striker! = |pos, target, north, time_left| {
 	x = clamp(target.x, mr, outer_mallet)
 	y = if (north) clamp(target.y, mr, max_north) else clamp(target.y, min_south, south_limit)
-	dx = x - pos.x
-	dy = y - pos.y
+	dx = sub!(x, pos.x)
+	dy = sub!(y, pos.y)
 	distance = CoreMath.hypot!(dx, dy)
 	if distance.is_zero() {
 		return { x: pos.x, y: pos.y, vx: 0.0, vy: 0.0 }
 	}
-	speed = clamp(distance / time_left, 0.0, 6.4)
-	vx = (dx / distance) * speed
-	vy = (dy / distance) * speed
-	{ x: pos.x + vx * h, y: pos.y + vy * h, vx, vy }
+	speed = clamp(div!(distance, time_left), 0.0, 6.4)
+	vx = mul!(div!(dx, distance), speed)
+	vy = mul!(div!(dy, distance), speed)
+	{ x: add!(pos.x, mul!(vx, h)), y: add!(pos.y, mul!(vy, h)), vx, vy }
 }
 
 ## Resolve the puck against a round body at (cx, cy) moving at (cvx, cvy).
 hit! : Physics.Puck, F64, F64, F64, F64, F64, F64 => Physics.Puck
 hit! = |puck, cx, cy, cvx, cvy, clearance, restitution| {
-	dx = puck.x - cx
-	dy = puck.y - cy
+	dx = sub!(puck.x, cx)
+	dy = sub!(puck.y, cy)
 	distance = CoreMath.hypot!(dx, dy)
 	if distance >= clearance {
 		return puck
 	}
-	vx = puck.vx - cvx
-	vy = puck.vy - cvy
+	vx = sub!(puck.vx, cvx)
+	vy = sub!(puck.vy, cvy)
 	# Choose an outward normal even if a restored puck exactly overlaps a post.
 	relative_speed = CoreMath.hypot!(vx, vy)
 	nx =
 		if (distance > 0.0)
-			dx / distance
+			div!(dx, distance)
 		else if (relative_speed > 0.0)
-			F64.negate(vx) / relative_speed
+			div!(F64.negate(vx), relative_speed)
 		else
 			1.0
 	ny =
 		if (distance > 0.0)
-			dy / distance
+			div!(dy, distance)
 		else if (relative_speed > 0.0)
-			F64.negate(vy) / relative_speed
+			div!(F64.negate(vy), relative_speed)
 		else
 			0.0
-	x = cx + nx * clearance
-	y = cy + ny * clearance
-	incoming = vx * nx + vy * ny
+	x = add!(cx, mul!(nx, clearance))
+	y = add!(cy, mul!(ny, clearance))
+	incoming = add!(mul!(vx, nx), mul!(vy, ny))
 	if incoming >= 0.0 {
 		return { ..puck, x, y }
 	}
 	tx = F64.negate(ny)
 	ty = nx
-	normal_impulse = F64.negate(incoming) * (1.0 + restitution)
-	slip = (vx * tx + vy * ty) - puck.spin * r
-	friction_limit = normal_impulse * 0.10
-	slip_impulse = clamp(slip * F64.negate(0.29), F64.negate(friction_limit), friction_limit)
+	normal_impulse = mul!(F64.negate(incoming), add!(1.0, restitution))
+	slip = sub!(add!(mul!(vx, tx), mul!(vy, ty)), mul!(puck.spin, r))
+	friction_limit = mul!(normal_impulse, 0.10)
+	slip_impulse = clamp(mul!(slip, F64.negate(0.29)), F64.negate(friction_limit), friction_limit)
 	{
 		x,
 		y,
-		vx: (puck.vx + nx * normal_impulse) + tx * slip_impulse,
-		vy: (puck.vy + ny * normal_impulse) + ty * slip_impulse,
-		spin: puck.spin - (slip_impulse * 2.0) / r,
+		vx: add!(add!(puck.vx, mul!(nx, normal_impulse)), mul!(tx, slip_impulse)),
+		vy: add!(add!(puck.vy, mul!(ny, normal_impulse)), mul!(ty, slip_impulse)),
+		spin: sub!(puck.spin, div!(mul!(slip_impulse, 2.0), r)),
 	}
 }
 
 ## Bounce the puck off a rail with inward normal (nx, ny).
-rail : Physics.Puck, F64, F64 -> Physics.Puck
-rail = |puck, nx, ny| {
-	incoming = puck.vx * nx + puck.vy * ny
+rail! : Physics.Puck, F64, F64 => Physics.Puck
+rail! = |puck, nx, ny| {
+	incoming = add!(mul!(puck.vx, nx), mul!(puck.vy, ny))
 	if incoming >= 0.0 {
 		return puck
 	}
 	tx = F64.negate(ny)
 	ty = nx
-	impulse = incoming * F64.negate(1.88)
-	limit = impulse * 0.08
-	slip = (puck.vx * tx + puck.vy * ty) - puck.spin * r
-	tangential = clamp(slip * F64.negate(0.25), F64.negate(limit), limit)
+	impulse = mul!(incoming, F64.negate(1.88))
+	limit = mul!(impulse, 0.08)
+	slip = sub!(add!(mul!(puck.vx, tx), mul!(puck.vy, ty)), mul!(puck.spin, r))
+	tangential = clamp(mul!(slip, F64.negate(0.25)), F64.negate(limit), limit)
 	{
 		..puck,
-		vx: (puck.vx + nx * impulse) + tx * tangential,
-		vy: (puck.vy + ny * impulse) + ty * tangential,
-		spin: puck.spin - (tangential * 2.0) / r,
+		vx: add!(add!(puck.vx, mul!(nx, impulse)), mul!(tx, tangential)),
+		vy: add!(add!(puck.vy, mul!(ny, impulse)), mul!(ty, tangential)),
+		spin: sub!(puck.spin, div!(mul!(tangential, 2.0), r)),
 	}
 }
 
 slide! : Physics.Puck, Motion, Motion, Decay => Physics.Puck
 slide! = |puck, north, south, decay| {
 	moved = {
-		x: puck.x + puck.vx * h,
-		y: puck.y + puck.vy * h,
-		vx: puck.vx * decay.slide,
-		vy: puck.vy * decay.slide,
-		spin: puck.spin * decay.spin,
+		x: add!(puck.x, mul!(puck.vx, h)),
+		y: add!(puck.y, mul!(puck.vy, h)),
+		vx: mul!(puck.vx, decay.slide),
+		vy: mul!(puck.vy, decay.slide),
+		spin: mul!(puck.spin, decay.spin),
 	}
 	by_north = hit!(moved, north.x, north.y, north.vx, north.vy, mallet_overlap, 0.91)
 	by_south = hit!(by_north, south.x, south.y, south.vx, south.vy, mallet_overlap, 0.91)
@@ -263,20 +277,20 @@ slide! = |puck, north, south, decay| {
 	post2 = hit!(post1, right_post, 0.0, 0.0, 0.0, post_overlap, 0.84)
 	post3 = hit!(post2, left_post, height, 0.0, 0.0, post_overlap, 0.84)
 	post4 = hit!(post3, right_post, height, 0.0, 0.0, post_overlap, 0.84)
-	west = if (post4.x < r) rail({ ..post4, x: r }, 1.0, 0.0) else post4
-	east = if (west.x > right) rail({ ..west, x: right }, F64.negate(1.0), 0.0) else west
+	west = if (post4.x < r) rail!({ ..post4, x: r }, 1.0, 0.0) else post4
+	east = if (west.x > right) rail!({ ..west, x: right }, F64.negate(1.0), 0.0) else west
 	ends =
 		if east.x <= left_post or east.x >= right_post {
-			north_end = if (east.y < r) rail({ ..east, y: r }, 0.0, 1.0) else east
-			if (north_end.y > bottom) rail({ ..north_end, y: bottom }, 0.0, F64.negate(1.0)) else north_end
+			north_end = if (east.y < r) rail!({ ..east, y: r }, 0.0, 1.0) else east
+			if (north_end.y > bottom) rail!({ ..north_end, y: bottom }, 0.0, F64.negate(1.0)) else north_end
 		} else {
 			east
 		}
 	speed = CoreMath.hypot!(ends.vx, ends.vy)
 	limited =
 		if speed > 16.0 {
-			factor = 16.0 / speed
-			{ ..ends, vx: ends.vx * factor, vy: ends.vy * factor }
+			factor = div!(16.0, speed)
+			{ ..ends, vx: mul!(ends.vx, factor), vy: mul!(ends.vy, factor) }
 		} else {
 			ends
 		}
@@ -288,7 +302,7 @@ substep! = |state, north_target, south_target, decay, slice| {
 	if slice == 4 {
 		return { ..state, tick: state.tick + 1 }
 	}
-	time_left = h * (4 - slice).to_f64()
+	time_left = mul!(h, (4 - slice).to_f64())
 	north = striker!(state.north, north_target, Bool.True, time_left)
 	south = striker!(state.south, south_target, Bool.False, time_left)
 	puck = slide!(state.puck, north, south, decay)
@@ -336,20 +350,20 @@ shoot! : Physics.Puck, Physics.Point => Physics.Point
 shoot! = |puck, mallet| {
 	x = puck.x
 	y = puck.y
-	gx = middle_x - x
-	gy = height - y
+	gx = sub!(middle_x, x)
+	gy = sub!(height, y)
 	gl = CoreMath.hypot!(gx, gy)
-	dx = gx / gl
-	dy = gy / gl
-	rx = mallet.x - x
-	ry = mallet.y - y
-	along = rx * dx + ry * dy
-	across = rx * F64.negate(dy) + ry * dx
-	at = |a, c| { x: (x + dx * a) + F64.negate(dy) * c, y: (y + dy * a) + dx * c }
+	dx = div!(gx, gl)
+	dy = div!(gy, gl)
+	rx = sub!(mallet.x, x)
+	ry = sub!(mallet.y, y)
+	along = add!(mul!(rx, dx), mul!(ry, dy))
+	across = add!(mul!(rx, F64.negate(dy)), mul!(ry, dx))
+	at! = |a, c| { x: add!(add!(x, mul!(dx, a)), mul!(F64.negate(dy), c)), y: add!(add!(y, mul!(dy, a)), mul!(dx, c)) }
 	# Cones behind the puck around the line to the goal: 45, 60 and 75 degrees.
 	ahead = F64.negate(along)
-	steep = ahead * 1.73
-	angled = ahead * 3.73
+	steep = mul!(ahead, 1.73)
+	angled = mul!(ahead, 3.73)
 	reach = CoreMath.hypot!(rx, ry)
 	lined = along < behind and across < ahead and across > along
 	holding = along < behind and across < steep and across > F64.negate(steep) and reach < committed
@@ -358,21 +372,21 @@ shoot! = |puck, mallet| {
 		return { x, y }
 	}
 	if along < touching {
-		spot = at(windup, 0.0)
+		spot = at!(windup, 0.0)
 		return if (reachable(spot) or !angled_in) spot else { x, y }
 	}
 	side = if (across < 0.0) F64.negate(wide) else wide
-	if angled_in and !reachable(at(windup, side)) {
+	if angled_in and !reachable(at!(windup, side)) {
 		return { x, y }
 	}
 	# No room beside the puck on this side: get clear ahead, then cross over.
-	if !reachable(at(0.0, side)) and reachable(at(0.0, F64.negate(side))) {
-		return if (along < mallet_overlap) at(wide, across) else at(along, F64.negate(side))
+	if !reachable(at!(0.0, side)) and reachable(at!(0.0, F64.negate(side))) {
+		return if (along < mallet_overlap) at!(wide, across) else at!(along, F64.negate(side))
 	}
 	if across >= clear_side or across <= F64.negate(clear_side) {
-		return at(windup, side)
+		return at!(windup, side)
 	}
-	at(along, side)
+	at!(along, side)
 }
 
 # These follow WebAssembly's f64.max and f64.min, which CoreMath's clamp uses.

@@ -11,8 +11,10 @@ import Physics
 #   12, 13 north target; 14, 15 south target,
 #   16, 17 the opponent's target.
 
+## Counts cross the buffer as whole numbers, so flooring converts them exactly
+## without the float addition that rounding to nearest compiles to.
 read_count! : U64 => U64
-read_count! = |slot| Io.get!(slot).round_to_u64_try() ?? 0
+read_count! = |slot| Io.get!(slot).floor_to_u64_try() ?? 0
 
 read_point! : U64 => Physics.Point
 read_point! = |slot| { x: Io.get!(slot), y: Io.get!(slot + 1) }

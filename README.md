@@ -80,9 +80,11 @@ offline cache finishes, then you can practice offline.
   input presentation use browser arithmetic outside the simulation.
 - `core/` is the game's simulation in Roc, compiled to `core.wasm`. Its
   physics step and practice opponent port `web/physics.mjs`, whose floating
-  point it reproduces bit for bit: plain arithmetic is native Wasm binary64,
-  and hypot and exp call CoreMath's exports from a small Zig host, wasm to
-  wasm. `web/core-wasm.mjs` binds the two modules and checks both digests.
+  point it reproduces bit for bit. Every rounding float operation (add,
+  subtract, multiply, divide, hypot and exp) calls a CoreMath export through
+  a small Zig host, wasm to wasm, and the build disassembles `core.wasm` and
+  fails if any native float arithmetic remains. `web/core-wasm.mjs` binds the
+  two modules and checks both digests.
   The JavaScript physics stays as the reference the tests compare against.
 - `core/Lockstep.roc` runs a match as deterministic lockstep. Each peer
   simulates both mallets from the same inputs, scheduled a few ticks ahead.

@@ -8,6 +8,7 @@
 ## confirmed state, the input logs or the checksums.
 
 import Physics
+import pf.CoreMath
 
 Lockstep :: [].{
 
@@ -44,8 +45,8 @@ Lockstep :: [].{
 	new : U64, U64, U64, U64 -> Session
 	new = |side, delay, freeze, window| {
 		start = Physics.new_match()
-		own = quantize(if (side == 0) start.north else start.south)
-		other = quantize(if (side == 0) start.south else start.north)
+		own = if (side == 0) start_north else start_south
+		other = if (side == 0) start_south else start_north
 		{
 			side,
 			delay,
@@ -205,13 +206,10 @@ Lockstep :: [].{
 		hash.to_u64()
 	}
 
-	## Integer tenths of a millimeter, as sampled and sent.
-	quantize : Physics.Point -> Input
-	quantize = |p| { x: round_tenth_mm(p.x), y: round_tenth_mm(p.y) }
-
-	## Meters for the simulation.
-	meters : Input -> Physics.Point
-	meters = |q| { x: q.x / 10000.0, y: q.y / 10000.0 }
+	## Meters for the simulation, divided in CoreMath. Inputs are integer
+	## tenths of a millimeter, quantized where they are sampled.
+	meters! : Input => Physics.Point
+	meters! = |q| { x: CoreMath.div!(q.x, 10000.0), y: CoreMath.div!(q.y, 10000.0) }
 }
 
 repeat : Lockstep.Input, U64 -> List(Lockstep.Input)
@@ -223,8 +221,14 @@ repeat = |input, count| {
 	$list
 }
 
-round_tenth_mm : F64 -> F64
-round_tenth_mm = |m| (m * 10000.0).round_to_u64_try().map_ok(|n| n.to_f64()) ?? 0.0
+## Physics.new_match's mallet positions, (0.61, 0.34) and (0.61, 2.0), in
+## tenths of a millimeter. tests/lockstep.test.mjs replays from the quantized
+## new match, so a mismatch fails there as well as in the expect below.
+start_north : Lockstep.Input
+start_north = { x: 6100.0, y: 3400.0 }
+
+start_south : Lockstep.Input
+start_south = { x: 6100.0, y: 20000.0 }
 
 local_end : Lockstep.Session -> U64
 local_end = |s| s.local_base + s.local.len() - 1
@@ -242,9 +246,9 @@ log_from = |list, base, from| if (from <= base) list else list.drop_first(from -
 step_with! : Lockstep.Session, Physics.State, Lockstep.Input, Lockstep.Input => Physics.State
 step_with! = |session, state, own, other|
 	if session.side == 0 {
-		Physics.step!(state, Lockstep.meters(own), Lockstep.meters(other))
+		Physics.step!(state, Lockstep.meters!(own), Lockstep.meters!(other))
 	} else {
-		Physics.step!(state, Lockstep.meters(other), Lockstep.meters(own))
+		Physics.step!(state, Lockstep.meters!(other), Lockstep.meters!(own))
 	}
 
 advance! : Lockstep.Session, U64 => Lockstep.Session
@@ -319,8 +323,11 @@ power_of_256 : U64 -> U64
 power_of_256 = |n| if (n == 0) 1 else 256 * power_of_256(n - 1)
 
 expect power_of_256(7) == 72057594037927936
-expect Lockstep.quantize({ x: 0.61, y: 0.34 }) == { x: 6100.0, y: 3400.0 }
-expect Lockstep.meters({ x: 6100.0, y: 3400.0 }).x == 0.61
+expect {
+	start = Physics.new_match()
+	decoded = |q| { x: q.x / 10000.0, y: q.y / 10000.0 }
+	decoded(start_north) == start.north and decoded(start_south) == start.south
+}
 expect repeat({ x: 1.0, y: 2.0 }, 3).len() == 3
 expect {
 	s = Lockstep.new(1, 3, 4, 36)

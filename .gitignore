@@ -8,3 +8,4 @@ HANDOFF*
 
 # Roc platform host objects are built by Nix
 /core/platform/targets/
+/inbox/

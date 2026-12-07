@@ -5,6 +5,10 @@
 const std = @import("std");
 
 const core_math = struct {
+    extern "core_math" fn cm_add_f64(a: f64, b: f64) f64;
+    extern "core_math" fn cm_sub_f64(a: f64, b: f64) f64;
+    extern "core_math" fn cm_mul_f64(a: f64, b: f64) f64;
+    extern "core_math" fn cm_div_f64(a: f64, b: f64) f64;
     extern "core_math" fn cr_hypot(x: f64, y: f64) f64;
     extern "core_math" fn cr_exp(x: f64) f64;
 };
@@ -12,6 +16,24 @@ const core_math = struct {
 const embedder = struct {
     extern "env" fn air_report(kind: u32, ptr: [*]const u8, len: usize) void;
 };
+
+// Each forwarder only calls its import, so the host itself does no float
+// arithmetic; the build checks the linked core for native f64 arithmetic.
+export fn air_cm_add_f64(a: f64, b: f64) callconv(.c) f64 {
+    return core_math.cm_add_f64(a, b);
+}
+
+export fn air_cm_sub_f64(a: f64, b: f64) callconv(.c) f64 {
+    return core_math.cm_sub_f64(a, b);
+}
+
+export fn air_cm_mul_f64(a: f64, b: f64) callconv(.c) f64 {
+    return core_math.cm_mul_f64(a, b);
+}
+
+export fn air_cm_div_f64(a: f64, b: f64) callconv(.c) f64 {
+    return core_math.cm_div_f64(a, b);
+}
 
 export fn air_cr_hypot(x: f64, y: f64) callconv(.c) f64 {
     return core_math.cr_hypot(x, y);

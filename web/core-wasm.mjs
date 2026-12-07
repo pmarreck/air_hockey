@@ -14,7 +14,11 @@ export function createCore(coreModule, coreMathModule) {
     else console.warn(kind === 0 ? 'Core dbg:' : 'Core expect failed:', text);
   };
   const {exports} = new WebAssembly.Instance(coreModule, {
-    core_math: {cr_hypot: coreMath.cr_hypot, cr_exp: coreMath.cr_exp},
+    core_math: {
+      cm_add_f64: coreMath.cm_add_f64, cm_sub_f64: coreMath.cm_sub_f64,
+      cm_mul_f64: coreMath.cm_mul_f64, cm_div_f64: coreMath.cm_div_f64,
+      cr_hypot: coreMath.cr_hypot, cr_exp: coreMath.cr_exp,
+    },
     env: {air_report: report},
   });
   memory = exports.memory;

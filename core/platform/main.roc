@@ -15,6 +15,10 @@ platform ""
 		"roc_step": step_for_host!,
 	}
 	hosted {
+		"air_cm_add_f64": CoreMath.add!,
+		"air_cm_div_f64": CoreMath.div!,
+		"air_cm_mul_f64": CoreMath.mul!,
+		"air_cm_sub_f64": CoreMath.sub!,
 		"air_cr_exp": CoreMath.exp!,
 		"air_cr_hypot": CoreMath.hypot!,
 		"air_io_get": Io.get!,

@@ -37,12 +37,15 @@ test('CoreMath Worth programs agree with the scalar exports the Roc core calls',
   const program = (inputs, expression) => batch.compileDirect(expression, Array(inputs).fill('f64'), ['f64']);
   const hypot = program(2, '$0 $1 hypot f.'), exp = program(1, '$0 exp f.');
   const clamp = program(3, '$0 $1 fmax $2 fmin f.');
+  // The reference's Worth arithmetic and the direct exports the Roc core imports.
+  const arithmetic = ['add', 'sub', 'mul', 'div'].map(op => [op, program(2, `$0 $1 f${op} f.`), scalar[`cm_${op}_f64`]]);
   const special = [0, -0, 5e-324, -5e-324, 1e-300, 1, -1, 0.037, 16, 1e300, Infinity, -Infinity, NaN];
   const random = generator(7);
   for (const x of special) {
     assert.ok(Object.is(exp(x), scalar.cr_exp(x)), `exp(${x})`);
     for (const y of special) {
       assert.ok(Object.is(hypot(x, y), scalar.cr_hypot(x, y)), `hypot(${x}, ${y})`);
+      for (const [op, worth, direct] of arithmetic) assert.ok(Object.is(worth(x, y), direct(x, y)), `${op}(${x}, ${y})`);
       for (const z of special) assert.ok(Object.is(clamp(x, y, z), Math.min(Math.max(x, y), z)), `clamp(${x}, ${y}, ${z})`);
     }
   }
@@ -50,6 +53,7 @@ test('CoreMath Worth programs agree with the scalar exports the Roc core calls',
     const x = (random() - .5) * 40, y = (random() - .5) * 40 * 10 ** Math.floor(random() * 6 - 3);
     assert.ok(Object.is(hypot(x, y), scalar.cr_hypot(x, y)), `hypot(${x}, ${y})`);
     assert.ok(Object.is(exp(x / 2), scalar.cr_exp(x / 2)), `exp(${x / 2})`);
+    for (const [op, worth, direct] of arithmetic) assert.ok(Object.is(worth(x, y), direct(x, y)), `${op}(${x}, ${y})`);
   }
 });
 

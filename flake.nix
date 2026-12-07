@@ -1,7 +1,7 @@
 {
   description = "Air Hockey, a mobile WebRTC and CoreMath pilot";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/78cc855faf4382e44b781c23bf9f456b924ef0e2";
-  inputs.core-math-wasm.url = "github:pmarreck/core_math_wasm/dfb11d68c11defdad9183449e8976258266c0513";
+  inputs.core-math-wasm.url = "github:pmarreck/core_math_wasm/a439edcd600fbece1699b4e2c374d7cd111ffbfe";
   outputs = { self, nixpkgs, core-math-wasm }: let
     systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
     each = nixpkgs.lib.genAttrs systems;
@@ -39,7 +39,8 @@
         pname = "air-hockey-core";
         version = "0.1.0";
         src = pkgs.lib.fileset.toSource { root = ./core; fileset = ./core; };
-        nativeBuildInputs = [ roc pkgs.zig_0_17 ];
+        # wabt disassembles the result for the arithmetic check below.
+        nativeBuildInputs = [ roc pkgs.zig_0_17 pkgs.wabt ];
         strictDeps = true;
         dontConfigure = true;
         buildPhase = ''
@@ -53,6 +54,8 @@
           roc check main.roc
           roc test main.roc
           roc build --target=wasm32 --opt=speed --output=core.wasm main.roc
+          # Every rounding float operation must be a core_math_wasm call.
+          bash ${./scripts/check-core-arithmetic.bash} core.wasm
           runHook postBuild
         '';
         installPhase = ''

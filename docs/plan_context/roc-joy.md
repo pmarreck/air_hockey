@@ -31,12 +31,22 @@ pure step and the replay fixture, then the lockstep core
 - **A hosted function the host never mentions becomes a trap.** Roc compiles
   the call to `unreachable` instead of an import, so the host must define or
   reference every hosted symbol.
-- **Basic arithmetic needs no call.** CoreMath's Worth `fadd`, `fsub`, `fmul`
-  and `fdiv` execute WebAssembly's IEEE-754 binary64 instructions, which are
-  the instructions compiled Roc emits for `+ - * /`. CoreMath exports no
-  separate scalar add to call. The correctly rounded functions whose results
-  differ between libraries (`hypot`, `exp`) come from CoreMath. The replay
-  fixture checks the combination on the actual trace.
+- **Basic arithmetic goes through CoreMath too.** core_math_wasm `a439edc`
+  exports `cm_add_f64`, `cm_sub_f64`, `cm_mul_f64` and `cm_div_f64`, and the
+  core sends every rounding operation through them, as the JavaScript
+  reference does through Worth's `fadd`, `fsub`, `fmul` and `fdiv`. In Roc
+  that means writing `add!(a, b)` instead of `a + b`, so functions that do
+  arithmetic are effectful. Exact operations (negation, comparisons, floor,
+  conversions of small integers) stay native, and constants derived from
+  literals are evaluated when the core is compiled. Reading counts from the
+  exchange buffer floors instead of rounding, because rounding to nearest
+  compiles to an `f64.add`. `scripts/check-core-arithmetic.bash` runs in the
+  core build and fails on any native add, subtract, multiply, divide or
+  square root; one leftover division fails it. Before the change, the Roc
+  core already matched the reference bit for bit with native arithmetic; the
+  routing costs about 0.9 microseconds per step through the JavaScript
+  interface (1.89 to 2.77) and 20 microseconds per frame that predicts 36
+  ticks (25 to 45), measured with `scripts/bench-core.mjs` in Node.
 
 ## Architecture
 
