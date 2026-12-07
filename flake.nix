@@ -96,7 +96,7 @@
         buildPhase = ''
           runHook preBuild
           export HOME="$TMPDIR/home" XDG_CACHE_HOME="$TMPDIR/cache"
-          roc fmt --check app.roc Invite.roc
+          roc fmt --check ./*.roc
           mkdir -p "$HOME" joy html
           tar --zstd -xf ${joy} -C joy
           tar --zstd -xf ${html} -C html

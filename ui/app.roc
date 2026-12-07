@@ -15,6 +15,7 @@ import html.Attribute exposing [alt, aria, attribute, autocapitalize, autocomple
 import pf.Effect
 import pf.Sub
 import pf.Wire
+import Events
 import Invite
 
 Mode : [Practice, Hosting, Guest]
@@ -23,10 +24,6 @@ Mode : [Practice, Hosting, Guest]
 Part : [Qr, InviteField, Copy, Connect, InstallInvite, InstallNote]
 
 Lobby : { open : Bool, title : Str, note : Str, parts : List(Part) }
-
-## Where a check for a newer build stands. `Ready` means a new build has
-## installed and runs from the next load.
-UpdateState : [Idle, Checking, Latest, Ready, Failed, Unavailable]
 
 Model : {
 	mode : Mode,
@@ -52,7 +49,7 @@ Model : {
 
 	## The build this page runs, such as r29-39e22c.
 	build : Str,
-	update : UpdateState,
+	update : Events.UpdateState,
 }
 
 Msg : [
@@ -69,24 +66,6 @@ Msg : [
 	InviteTyped(Str),
 	LobbyClosed,
 	Event(List(U8)),
-]
-
-## What web/app.mjs reports, decoded from the `air/events` bytes.
-Event : [
-	Ready,
-	Failed(Str),
-	Score(U64, U64, Bool),
-	Invited(Str, Str),
-	Started,
-	Route(Str, Str),
-	Waiting(Bool),
-	Problem(Str),
-	Status(Str),
-	Connection(Str),
-	Disconnected,
-	InstallOffer(Bool),
-	Closed,
-	Update(UpdateState),
 ]
 
 helps : Str
@@ -146,13 +125,13 @@ update = |model, msg|
 		InviteTyped(invite) => ({ ..model, invite }, [])
 		LobbyClosed => lobby_closed(model)
 		Event(bytes) =>
-			match decode(bytes) {
+			match Events.decode(bytes) {
 				Ok(event) => apply(model, event)
 				Err(_) => (model, [])
 			}
 	}
 
-apply : Model, Event -> (Model, List(Effect(Msg)))
+apply : Model, Events.Event -> (Model, List(Effect(Msg)))
 apply = |model, event|
 	match event {
 		Ready => {
@@ -234,87 +213,13 @@ apply = |model, event|
 		}
 	}
 
-DecodeProblem : [BadWire(Wire.Problem), UnknownEvent]
-
-decode : List(U8) -> Try(Event, DecodeProblem)
-decode = |bytes| {
-	(kind, rest) = wire(Wire.reader(bytes).u8())?
-	match kind {
-		1 => Ok(Ready)
-		2 => one_str(rest).map_ok(|message| Failed(message))
-		3 => {
-			(red, after_red) = wire(rest.u64())?
-			(blue, after_blue) = wire(after_red.u64())?
-			(finished, _) = wire(after_blue.bool())?
-			Ok(Score(red, blue, finished))
-		}
-
-		4 => {
-			(url, after_url) = wire(rest.str())?
-			one_str(after_url).map_ok(|qr| Invited(url, qr))
-		}
-
-		5 => Ok(Started)
-		6 => {
-			(local, after_local) = wire(rest.str())?
-			one_str(after_local).map_ok(|remote| Route(local, remote))
-		}
-
-		7 => one_bool(rest).map_ok(|waiting| Waiting(waiting))
-		8 => one_str(rest).map_ok(|message| Problem(message))
-		9 => one_str(rest).map_ok(|message| Status(message))
-		10 => one_str(rest).map_ok(|state| Connection(state))
-		11 => Ok(Disconnected)
-		12 => one_bool(rest).map_ok(|available| InstallOffer(available))
-		13 => Ok(Closed)
-		14 => {
-			(state, _) = wire(rest.u8())?
-			update_state(state).map_ok(|known| Update(known))
-		}
-
-		_ => Err(UnknownEvent)
-	}
-}
-
-## The update states in the order of UPDATE in web/ui.mjs.
-update_state : U8 -> Try(UpdateState, DecodeProblem)
-update_state = |number|
-	match number {
-		0 => Ok(Checking)
-		1 => Ok(Latest)
-		2 => Ok(Ready)
-		3 => Ok(Failed)
-		4 => Ok(Unavailable)
-		_ => Err(UnknownEvent)
-	}
-
-wire : Try((a, Wire.Reader), Wire.Problem) -> Try((a, Wire.Reader), DecodeProblem)
-wire = |result| result.map_err(|problem| BadWire(problem))
-
-one_str : Wire.Reader -> Try(Str, DecodeProblem)
-one_str = |reader| {
-	(value, _) = wire(reader.str())?
-	Ok(value)
-}
-
 ## Whether the `air/copy` effect answered that the invite reached the clipboard.
 copied : List(U8) -> Bool
 copied = |reply|
 	match Effect.reply(reply) {
-		Ok(bytes) =>
-			match one_bool(Wire.reader(bytes)) {
-				Ok(value) => value
-				Err(_) => Bool.False
-			}
-
+		Ok(bytes) => Events.flag(bytes) ?? Bool.False
 		Err(_) => Bool.False
 	}
-
-one_bool : Wire.Reader -> Try(Bool, DecodeProblem)
-one_bool = |reader| {
-	(value, _) = wire(reader.bool())?
-	Ok(value)
-}
 
 ## A new mode starts from a fresh match.
 reset : Model, Mode -> Model
@@ -519,7 +424,7 @@ view = |model| {
 
 ## The update control: it checks for a newer build, and once one has
 ## installed it reloads into it.
-update_button : UpdateState -> Html(Msg)
+update_button : Events.UpdateState -> Html(Msg)
 update_button = |state|
 	match state {
 		Ready => button([id("update"), class("ready"), type("button"), on_click(ReloadClicked)], [text("Reload to update")])
