@@ -1,0 +1,13 @@
+#!/usr/bin/env sh
+# Serve the current build to this machine's tailnet over HTTPS, by default at
+# https://<tailnet name>:9090. Run it again after changes to redeploy.
+# `./serve-tailnet --stop` takes it down. Requires Linux, systemd and Tailscale.
+set -eu
+CDPATH= cd "$(dirname "$0")"
+if [ "${1:-}" = --stop ]; then
+  exec nix run .#serve-tailnet -- --stop
+fi
+mkdir -p .local
+# The out-link is a garbage-collector root for the build the service runs.
+./build --out-link .local/tailnet-site
+exec nix run .#serve-tailnet -- "$(readlink -f .local/tailnet-site)"

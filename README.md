@@ -30,6 +30,32 @@ origin and proxy both the app and `/api/rooms` to the same server. If testing
 with the Internet disconnected, make sure the HTTPS name still resolves to
 the signaling server over the local network.
 
+### Serve it to a tailnet
+
+On a Linux machine running systemd and Tailscale, one command serves the
+current build to every device on your tailnet:
+
+```sh
+./serve-tailnet          # deploy, or redeploy after changes
+./serve-tailnet --stop   # take it down
+```
+
+The build runs as a user service on `127.0.0.1:9090`, and Tailscale serves
+the same port over HTTPS to the tailnet only, using the machine's tailnet
+certificate. Open `https://<machine>.<tailnet>.ts.net:9090` with the full
+tailnet name. The certificate does not cover the short machine name or the IP
+address, and browsers report those as a TLS error. Set `AH_TAILNET_PORT` to
+use another port. The helper refuses the ports Funnel can open (443, 8443 and
+10000). It also refuses any serve entry it did not record creating, even one
+laid out like its own.
+
+Any tailnet device can load the game and play practice. Pairing uses no
+STUN or TURN, so it is expected to work between devices on the same local
+network. Pairing between devices on different networks that are connected
+only by Tailscale has not been tested.
+
+### Install on a phone
+
 Open the HTTPS URL in Safari and use **Share → Add to Home Screen**. The
 same QR URL shows the invite, **Install app** and **Join in browser** when
 opened outside the installed app. When the OS opens the installed app with

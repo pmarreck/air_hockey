@@ -4,6 +4,8 @@ CDPATH= cd "$(dirname "$0")"
 site=$(./build --no-link --print-build-logs --print-out-paths "$@")
 printf '%s\n' "$site"
 if [ "$(uname -s)" = Linux ]; then
+  # Shellchecks the tailnet helper and tests it against fake daemons.
+  nix build --no-link --print-build-logs .#serve-tailnet-check
   nix run .#browser-check -- "$site"
 else
   printf '%s\n' 'Chromium network integration requires Linux. The Nix unit and artifact tests passed.'

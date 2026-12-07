@@ -15,7 +15,7 @@
         version = "0.1.0";
         src = pkgs.lib.fileset.toSource {
           root = ./.;
-          fileset = pkgs.lib.fileset.unions [ ./web ./scripts ./tests ./server.mjs ];
+          fileset = pkgs.lib.fileset.unions [ ./web ./scripts/package.mjs ./tests ./server.mjs ];
         };
         strictDeps = true;
         nativeBuildInputs = [ pkgs.nodejs pkgs.makeWrapper ];
@@ -50,6 +50,21 @@
           exec node ${./tests}/browser.mjs
         '';
       };
+      # Publishes a built site to this machine's tailnet; see ./serve-tailnet.
+      serve-tailnet = pkgs.writeShellApplication {
+        name = "air-hockey-serve-tailnet";
+        runtimeInputs = [ pkgs.curl pkgs.jq ];
+        text = builtins.readFile ./scripts/serve-tailnet.bash;
+      };
+      serve-tailnet-check = pkgs.runCommand "air-hockey-serve-tailnet-check" {
+        nativeBuildInputs = [ pkgs.nodejs ];
+      } ''
+        export HOME="$TMPDIR/home"
+        mkdir -p "$HOME"
+        SERVE_TAILNET=${self.packages.${system}.serve-tailnet}/bin/air-hockey-serve-tailnet \
+          node --test ${./tests/serve-tailnet.check.mjs}
+        touch "$out"
+      '';
     });
     checks = each (system: { site = self.packages.${system}.default; });
   };
