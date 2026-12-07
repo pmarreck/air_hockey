@@ -138,6 +138,8 @@ try {
   assert.equal(kinds.filter(x=>x==='snapshot').length,1);
   assert.equal(await guest.evaluate('window.wire.some(p=>p.type==="repair")'),false);
   assert.ok(box.bottom<844&&box.width>270);
+  const footerBottom=await guest.evaluate("document.querySelector('footer').getBoundingClientRect().bottom");
+  assert.ok(footerBottom<=844,'connection status fits below the table');
   await guest.cdp('Page.bringToFront');
   await guest.evaluate('new Promise(requestAnimationFrame)');
   const sample=await guest.evaluate("(function(){const c=document.getElementById('table').getContext('2d');return [130,37].map(x=>Array.from(c.getImageData(x,430,1,1).data));})()");

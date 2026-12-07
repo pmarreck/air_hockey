@@ -74,3 +74,10 @@ input { width: 100%; border: 1px solid #657789; border-radius: 7px; background: 
   header { display: grid; align-content: start; justify-content: start; border: 0; }
   nav { justify-content: start; }
 }
+@media (max-width: 450px) {
+  nav { gap: 3px; }
+  nav button { padding-inline: 7px; font-size: 12px; }
+}
+@media (max-width: 359px) and (orientation: portrait) {
+  canvas { height: min(calc(100dvh - 210px), 790px); }
+}
