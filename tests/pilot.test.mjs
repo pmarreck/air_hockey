@@ -8,7 +8,7 @@ import {fixture,replay} from './replay.mjs';
 
 const product=resolve(process.env.AIR_HOCKEY_PRODUCT), root=join(product,'share','air-hockey');
 const website=join(root,'web'), asset=name=>pathToFileURL(join(website,name));
-const [{compileCore,provider},{newMatch,createPhysics,TABLE},{hostMatch,guestMatch,digest,dialect},{makeServer,matchmaker}]=
+const [{compileCore,provider},{newMatch,createPhysics,TABLE},{digest},{makeServer,matchmaker}]=
   await Promise.all([import(asset('core.mjs')),import(asset('physics.mjs')),import(asset('protocol.mjs')),
     import(pathToFileURL(join(root,'server.mjs')))]);
 const module=new WebAssembly.Module(await readFile(asset('core-math.wasm')));
@@ -86,47 +86,6 @@ test('fast shots score once only through the mouth, while a near-post shot defle
 
 test('versioned replay checkpoints match the recorded game state',()=>{
   assert.deepEqual(replay(physics,newMatch(),digest,fixture),fixture.checkpoints);
-});
-
-test('authoritative input replay matches byte checksums and repairs deliberate divergence',()=>{
-  const outgoing=[],incoming=[];
-  const received=[];
-  let alpha,beta,changeOver=false;
-  const guestPhysics={step(s,targets){
-    const next=physics.step(s,targets);
-    if (!changeOver || next.tick!==122)return next;
-    return {...next,puck:[...next.puck.slice(0,4),14]};
-  }};
-  const host=hostMatch(physics,message=>outgoing.push(message),s=>{alpha=s;});
-  const guest=guestMatch(guestPhysics,message=>incoming.push(message),s=>{beta=s;received.push(s.tick);});
-  const deliver=()=>{
-    while(outgoing.length)assert.equal(guest.receive(outgoing.shift()),true);
-    while(incoming.length)assert.equal(host.receive(incoming.shift()),true);
-  };
-  host.start();guest.start();deliver();
-  assert.equal(outgoing[0].type,'snapshot');deliver();
-  assert.equal(guest.receive({type:'hello',version:'old'}),false);
-  assert.equal(guest.receive({type:'hello',version:dialect}),true);
-  let checkpoints=0;
-  for(let n=1;n<=360;n++){
-    guest.aim([n%90<45?.33:.87,.72]);deliver();
-    host.step([n%44<22?.4:.81,1.66]);
-    for(const packet of outgoing) {
-      assert.equal(packet.type,'ticks');
-      assert.equal('frame' in packet,false);
-      if(packet.digest)checkpoints++;
-    }
-    if(n===120)changeOver=true;
-    deliver();
-    if(n===240) {
-      assert.equal(outgoing[0]?.type,'snapshot');
-      deliver();
-    }
-  }
-  assert.equal(checkpoints,3);
-  assert.equal(digest(alpha),digest(beta));
-  assert.equal(received.at(-1),360);
-  assert.ok(outgoing.length===0&&incoming.length===0);
 });
 
 test('QR invite, host access, expiration and artifact content types use the packaged server',async t=>{

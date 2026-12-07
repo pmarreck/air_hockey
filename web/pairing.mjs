@@ -38,17 +38,29 @@ function gathered(peer,signal) {
   });
 }
 
-export function newPair(role,onChannel,onStatus) {
+// The match uses two channels: reliable and ordered for control messages, and
+// unreliable and unordered for lockstep inputs, which repeat until
+// acknowledged, so a lost packet never holds up later ones. `onChannels`
+// receives both once they exist.
+export const CONTROL = 'air-hockey', INPUTS = 'air-hockey-inputs';
+
+export function newPair(role,onChannels,onStatus) {
   const controller = new AbortController(), {signal} = controller;
   const peer = new RTCPeerConnection({iceServers:[]});
-  let channel;
-  const attach = dc => {channel=dc; onChannel(dc);};
-  if (role==='host') attach(peer.createDataChannel('air-hockey',{ordered:true}));
-  else peer.addEventListener('datachannel', e => attach(e.channel), {once:true});
+  const channels = {};
+  const attach = dc => {
+    if (dc.label!==CONTROL && dc.label!==INPUTS) { dc.close(); return; }
+    channels[dc.label===CONTROL?'control':'inputs']=dc;
+    if (channels.control && channels.inputs) onChannels({...channels});
+  };
+  if (role==='host') {
+    attach(peer.createDataChannel(CONTROL,{ordered:true}));
+    attach(peer.createDataChannel(INPUTS,{ordered:false,maxRetransmits:0}));
+  } else peer.addEventListener('datachannel', e => attach(e.channel));
   peer.addEventListener('connectionstatechange', () => {
     if (!signal.aborted) onStatus(peer.connectionState);
   });
-  const close = () => {controller.abort(); channel?.close(); peer.close();};
+  const close = () => {controller.abort(); channels.control?.close(); channels.inputs?.close(); peer.close();};
   async function host(showInvite) {
     await peer.setLocalDescription(await peer.createOffer());
     await gathered(peer,signal);

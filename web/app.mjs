@@ -1,7 +1,7 @@
 import {build} from './build-info.mjs';
-import {loadRocCore} from './core-wasm.mjs';
+import {createCore,loadRocCore,loadRocModules} from './core-wasm.mjs';
 import {finished,HZ,newMatch,TABLE} from './physics.mjs';
-import {guestMatch,hostMatch} from './protocol.mjs';
+import {lockstepLink} from './lockstep.mjs';
 import {inviteId,newPair} from './pairing.mjs';
 import {table} from './table.mjs';
 
@@ -11,9 +11,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches || navigator.s
 const show=(id,visible)=>{$(id).hidden=!visible;};
 const status=text=>{$('status').textContent=text;};
 const notice=text=>{$('lobby-note').textContent=text;};
-let installEvent, pair, match, pointer=null, mode='practice', side=1, ready=true;
-let state=newMatch(), input=state.mallets[1], paced=input, displayed=state, drawnAt=0, source=state;
-let physics;
+let installEvent, pair, link=null, pumpTimer=0, waiting=false, pointer=null, mode='practice', side=1, ready=true;
+let state=newMatch(), input=state.mallets[1], paced=input;
+let physics, rocModules;
 let last=performance.now(), debt=0;
 const helps='Drag on your half to move your mallet.';
 
@@ -35,53 +35,75 @@ function showLobby(title, text, flags=[]) {
 }
 
 function reset(role) {
-  pair?.close(); pair=null; match=null; pointer=null; state=newMatch();
-  displayed=state; source=state; drawnAt=0; debt=0;
+  pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
+  pointer=null; state=newMatch(); debt=0;
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
   delete $('status').dataset.route;
   labels();
 }
 
-function configureChannel(channel,role) {
-  const send=data=>{
-    if (channel.readyState!=='open') return;
-    if (channel.bufferedAmount>262144) { channel.close(); return; }
-    channel.send(JSON.stringify(data));
+function connected() {
+  if (lobby.open) lobby.close();
+  status('Connected · '+helps);
+  const current=pair;
+  current?.connectionPath().then(path=>{
+    if (pair!==current || finished(state) || !path?.every(Boolean)) return;
+    $('status').dataset.route=path.join('/');
+    if (path.every(candidate=>candidate==='host')) status('Connected directly · '+helps);
+  }).catch(()=>{});
+}
+
+// A networked match: a lockstep link on its own Roc core, pumped by a short
+// timer so inputs keep flowing even when the display is not animating. The
+// display shows the link's latest frame.
+function configureChannels({control,inputs},role) {
+  const {core,coreMath}=rocModules;
+  inputs.binaryType='arraybuffer';
+  const end=text=>{control.close();inputs.close();status(text);};
+  const sendControl=data=>{
+    if (control.readyState!=='open') return;
+    if (control.bufferedAmount>262144) { control.close(); return; }
+    control.send(JSON.stringify(data));
   };
-  const receive = (latest,isReady) => {
-    if (role==='guest') { source=displayed; drawnAt=performance.now(); }
-    const first=!ready, scoreChanged=latest.score[0]!==state.score[0]||latest.score[1]!==state.score[1];
-    state=latest;
-    ready=isReady;
-    if (first||scoreChanged) labels();
-    if (first) {
-      if (lobby.open) lobby.close();
-      status('Connected · '+helps);
-      const connected=pair;
-      connected?.connectionPath().then(path=>{
-        if (pair!==connected || finished(state) || !path?.every(Boolean)) return;
-        $('status').dataset.route=path.join('/');
-        if (path.every(candidate=>candidate==='host')) status('Connected directly · '+helps);
-      }).catch(()=>{});
+  const sendInput=buffer=>{
+    if (inputs.readyState==='open' && inputs.bufferedAmount<65536) inputs.send(buffer);
+  };
+  const onState=shown=>{
+    const scoreChanged=shown.state.score[0]!==state.score[0]||shown.state.score[1]!==state.score[1];
+    state=shown.state;
+    if (scoreChanged) labels();
+    const stalled=shown.status==='stalled';
+    if (stalled!==waiting && !finished(state)) {
+      waiting=stalled;
+      status(stalled?'Waiting for the other player…':'Connected · '+helps);
     }
   };
-  match=(role==='host'?hostMatch:guestMatch)(physics,send,receive);
-  const opened=()=>match?.start();
-  if (channel.readyState==='open') opened();
-  else channel.addEventListener('open',opened,{once:true});
-  channel.addEventListener('message',event=>{
-    if (typeof event.data!=='string'||event.data.length>4096) {channel.close();return;}
-    try {
-      if (!match?.receive(JSON.parse(event.data))) {
-        channel.close();
-        status('Both players need the same build. Reload and pair again.');
-      }
-    } catch {
-      channel.close();
-      status('An invalid game message ended the match. Pair again.');
-    }
+  link=lockstepLink({role,core:createCore(core,coreMath),now:()=>performance.now(),sendControl,sendInput,onState,
+    onStarted:()=>{ready=true;labels();connected();}});
+  const ownLink=link;
+  control.addEventListener('message',event=>{
+    if (link!==ownLink) return;
+    if (typeof event.data!=='string'||event.data.length>65536) { end('An invalid game message ended the match. Pair again.'); return; }
+    let message;
+    try { message=JSON.parse(event.data); } catch { end('An invalid game message ended the match. Pair again.'); return; }
+    if (!link.receiveControl(message)) end('Both players need the same build. Reload and pair again.');
   });
+  inputs.addEventListener('message',event=>{
+    if (link===ownLink && !link.receiveInput(event.data)) end('An invalid game message ended the match. Pair again.');
+  });
+  const begin=()=>{
+    if (link!==ownLink || control.readyState!=='open' || inputs.readyState!=='open') return;
+    link.open();
+    pumpTimer=setInterval(()=>{
+      const from=paced, to=input;
+      const shown=link.pump(fraction=>[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]);
+      if (shown?.advanced) paced=to;
+    },4);
+  };
+  control.addEventListener('open',begin,{once:true});
+  inputs.addEventListener('open',begin,{once:true});
+  begin();
 }
 
 function connect(role,room) {
@@ -90,10 +112,13 @@ function connect(role,room) {
   showLobby(role==='host'?'Host a game':'Joining the game','Connecting over shared Wi-Fi…');
   let session;
   try {
-    session=newPair(role, channel=>{
-      configureChannel(channel,role);
-      channel.addEventListener('close',()=>{
-        if (pair===session && ready) {ready=false;status('Match disconnected. Host a new game or return to Practice.');}
+    session=newPair(role, channels=>{
+      configureChannels(channels,role);
+      for (const channel of [channels.control,channels.inputs]) channel.addEventListener('close',()=>{
+        if (pair===session && ready) {
+          ready=false; clearInterval(pumpTimer); pumpTimer=0;
+          status('Match disconnected. Host a new game or return to Practice.');
+        }
       });
     }, connection=>{
       if (pair!==session) return;
@@ -193,8 +218,7 @@ const duration=1000/HZ;
 const lerp=(a,b,t)=>a+(b-a)*t;
 function frame(now) {
   const elapsed=Math.min(70,now-last);last=now;
-  if (mode==='guest') match?.aim(input);
-  else if (ready) {
+  if (mode==='practice' && ready) {
     debt+=elapsed;
     // Touch input updates once per display frame, often every second tick.
     // Spread the frame's move across its ticks so the mallet keeps an even
@@ -202,24 +226,20 @@ function frame(now) {
     const ticks=Math.floor(debt/duration), from=paced;
     for (let n=1; n<=ticks; n++) {
       const aim=n===ticks?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
-      if (mode==='practice') {
-        const prior=state.score;
-        state=physics.step(state,[physics.bot(state),aim]);
-        if(prior!==state.score)labels();
-      } else match.step(aim);
+      const prior=state.score;
+      state=physics.step(state,[physics.bot(state),aim]);
+      if(prior!==state.score)labels();
     }
     if (ticks) paced=input;
     debt-=ticks*duration;
   }
-  const t=mode==='guest'?Math.max(0,Math.min(1,(now-drawnAt)/32)):1;
-  displayed=t===1?state:{puck:state.puck.map((x,i)=>lerp(source.puck[i],x,t)),
-    mallets:state.mallets.map((p,i)=>p.map((x,j)=>lerp(source.mallets[i][j],x,t)))};
-  rink.render(displayed,side);
+  rink.render(state,side);
   requestAnimationFrame(frame);
 }
 
 try {
   physics=await loadRocCore();
+  rocModules=await loadRocModules();
   labels();status(helps);
   document.documentElement.dataset.ready='true';
   document.documentElement.dataset.build=build.revision;

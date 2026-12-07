@@ -150,10 +150,18 @@ async function verified(name, expected) {
   return WebAssembly.compile(bytes);
 }
 
-// Fetch the core and CoreMath, check both against this build's digests, and
-// bind them together.
+// Fetch the core and CoreMath once, checked against this build's digests.
+let modules = null;
+export function loadRocModules() {
+  modules ??= import('./build-info.mjs').then(({build}) => Promise.all(
+    [verified('core.wasm', build.core), verified('core-math.wasm', build.provider)]))
+    .then(([core, coreMath]) => ({core, coreMath}));
+  return modules;
+}
+
+// A core instance bound to its own CoreMath. Each instance holds one lockstep
+// session, so a networked match takes its own.
 export async function loadRocCore() {
-  const {build} = await import('./build-info.mjs');
-  const [core, coreMath] = await Promise.all([verified('core.wasm', build.core), verified('core-math.wasm', build.provider)]);
+  const {core, coreMath} = await loadRocModules();
   return createCore(core, coreMath);
 }

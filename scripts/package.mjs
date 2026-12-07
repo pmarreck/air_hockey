@@ -19,7 +19,7 @@ await cp(join(library,'licenses'),join(out,'licenses'),{recursive:true});
 const provenance=JSON.parse(await readFile(join(library,'provenance.json'),'utf8'));
 const provider='core-math-wasm/sha256:'+sha(wasm);
 const compatibility=sha(JSON.stringify([provider,sha(coreWasm),...await Promise.all(
-  ['core.mjs','core-wasm.mjs','physics.mjs','protocol.mjs'].map(file=>readFile(join(out,file)).then(sha)))]));
+  ['core.mjs','core-wasm.mjs','lockstep.mjs','physics.mjs','protocol.mjs'].map(file=>readFile(join(out,file)).then(sha)))]));
 const revision=count&&/^[a-f0-9]{40}$/.test(commit)?'r'+count+'-'+commit.slice(0,6):'Development build';
 await writeFile(join(out,'build-info.mjs'),'export const build = '+JSON.stringify({
   revision,commit,provider,core:'sha256:'+sha(coreWasm),coreMathCommit:provenance.commit,compatibility,
@@ -54,7 +54,7 @@ for (const [name,size] of [['apple-touch-icon',180],['192',192],['512',512],['ma
   await writeFile(join(out,'icons',name+'.png'),icon(size));
 }
 const assets=[
-  '/','/style.css','/app.mjs','/core.mjs','/physics.mjs','/protocol.mjs','/pairing.mjs','/table.mjs',
+  '/','/style.css','/app.mjs','/core.mjs','/lockstep.mjs','/physics.mjs','/protocol.mjs','/pairing.mjs','/table.mjs',
   '/app.webmanifest','/build-info.mjs','/core-math.wasm','/core-wasm.mjs','/core.wasm',
   ...(await readdir(join(out,'core-math'))).sort().map(x=>'/core-math/'+x),
   ...(await readdir(join(out,'icons'))).sort().map(x=>'/icons/'+x),

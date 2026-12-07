@@ -1,10 +1,12 @@
 # Deterministic lockstep with bounded rollback
 
-Status: design, 2026-12-07. Owner decisions: both phones run the simulation
+Status: implemented 2026-12-07; see "As built" for where it differs from this
+design. Owner decisions: both phones run the simulation
 from the same ordered inputs; a late input first freezes play briefly, then
 the game predicts forward and corrects by rewinding. This replaces the current
 host-authoritative relay, where the host simulates with the guest's latest aim
-and the guest replays what the host used.
+and the guest replays what the host used. The relay was removed when
+lockstep shipped.
 
 ## Why
 
@@ -153,3 +155,35 @@ Each part can be replaced separately, including by a Roc implementation:
 - The latency estimator returns the expected percentile, offset and delay for
   synthetic samples, including spikes.
 - A two-tab browser run over real WebRTC with injected delay and loss.
+
+## As built
+
+- `core/Lockstep.roc` is the lockstep core. It runs inside `core.wasm` with
+  the physics, so `step` and `digest` are the Roc ones rather than
+  parameters. The session lives in Roc's heap as a box the Zig host keeps
+  between calls; events and results cross the binary64 exchange buffer.
+- `web/lockstep.mjs` is the transport and clock glue. The host measures six
+  round trips over the control channel before the match, picks `D` from
+  their 95th percentile, and sends `start`; each peer starts its timeline
+  when it sends or receives `start`. `D` stays fixed for the match.
+  Adjusting `D` mid-match, as designed above, is still open.
+- Time sync is symmetric and hold-only: a peer more than one tick ahead of
+  the other's estimated tick holds one tick per 250 ms. Neither peer doubles
+  a tick, and there is no snap after a long gap. A peer that stops pumping
+  (a backgrounded phone) leaves the other stalled one tick past the window;
+  when it resumes, it advances at most `W + 1` ticks at once and the two
+  converge within a few ticks.
+- Local inputs are kept until acknowledged, and the timeline never runs more
+  than `W + 1` ticks past the confirmed tick, so retained inputs are bounded
+  without the 600-tick rule, and an acknowledgment can never fall behind a
+  pruned log. Rejoining on a new data channel is not supported; each new
+  connection uses a fresh invite.
+- Checksums from before a repair are ignored on both sides, so a mismatch
+  reported in flight does not trigger a second repair.
+- Tests: `tests/lockstep.test.mjs` (two cores over a seeded lossy,
+  duplicating, reordering network against a straight replay; prediction
+  equals the later confirmed state; stall and recovery; corruption detected
+  and repaired; acknowledgment pruning), `tests/lockstep-link.test.mjs`
+  (packet codec, latency percentile and delay, version refusal, two links on
+  a fake clock including repair and a paused peer) and the Chromium check
+  (two tabs over WebRTC with injected delay, jitter and 10 % input loss).

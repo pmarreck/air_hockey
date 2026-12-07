@@ -85,10 +85,18 @@ async function browserPage() {
         this.addEventListener('icecandidateerror',e=>window.ice.push(e.errorCode));
       }
     };
+    // A seeded generator, so the injected loss and jitter repeat run to run.
+    let seed=20261207;
+    const random=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;
     RTCDataChannel.prototype.send=function(value){
-      const data=JSON.parse(value);
-      window.wire.push(data);
-      return sendWire.call(this,value);
+      // Control messages are JSON; lockstep inputs are binary packets.
+      const input=typeof value!=='string';
+      if (input) window.wire.push({type:'input',channel:this.label,values:Array.from(new Float64Array(value))});
+      else window.wire.push({...JSON.parse(value),channel:this.label});
+      // An injected network: control messages arrive 15 ms late and in order;
+      // input packets arrive 5 to 30 ms late, out of order, and one in ten is lost.
+      if (input&&random()<.1) return;
+      setTimeout(()=>{if(this.readyState==='open')sendWire.call(this,value);},input?5+random()*25:15);
     };
   `});
   const evaluate=async expression=>{
@@ -146,13 +154,23 @@ try {
   await guest.cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.left+box.width*.36,y:box.top+box.height*.8}]});
   await guest.cdp('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:box.left+box.width*.57,y:box.top+box.height*.69}]});
   await guest.cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await guest.wait('window.wire.filter(p=>p.type==="aim").length>1','guest touch inputs');
-  // Chrome only animates the foreground tab. Two phones both stay foreground.
+  // The guest's input packets carry its touch: targets other than its start, in
+  // tenths of a millimeter, after the nine header values.
+  await guest.wait(`window.wire.some(p=>p.type==='input'&&p.values.slice(9).some((v,i)=>v!==(i%2?3400:6100)))`,'guest touch inputs');
+  // Chrome only animates the foreground tab; the lockstep pump runs on a timer.
   await host.cdp('Page.bringToFront');
-  await host.wait('window.wire.some(p=>p.type==="ticks"&&p.digest)','host digest checkpoint');
-  const kinds=await host.evaluate('window.wire.map(p=>p.type)');
-  assert.equal(kinds.filter(x=>x==='snapshot').length,1);
-  assert.equal(await guest.evaluate('window.wire.some(p=>p.type==="repair")'),false);
+  const started=await host.evaluate(`window.wire.find(p=>p.type==='start')`);
+  assert.ok(started.delay>=1&&started.delay<=12,JSON.stringify(started));
+  const checks=page=>page.evaluate(`Object.fromEntries(window.wire.filter(p=>p.type==='input'&&p.values[3]>0).map(p=>[p.values[3],p.values[4]]))`);
+  await host.wait(`window.wire.some(p=>p.type==='input'&&p.values[3]>=120)`,'host checksum checkpoints');
+  await guest.wait(`window.wire.some(p=>p.type==='input'&&p.values[3]>=120)`,'guest checksum checkpoints');
+  const [hostChecks,guestChecks]=[await checks(host),await checks(guest)];
+  const shared=Object.keys(hostChecks).filter(tick=>tick in guestChecks);
+  assert.ok(shared.length>=2,JSON.stringify({hostChecks,guestChecks}));
+  for (const tick of shared) assert.equal(guestChecks[tick],hostChecks[tick],'checksum at tick '+tick);
+  for (const page of [host,guest]) {
+    assert.equal(await page.evaluate(`window.wire.some(p=>p.type==='repair'||p.type==='snapshot')`),false);
+  }
   assert.ok(box.bottom<844&&box.width>270);
   const footerBottom=await guest.evaluate("document.querySelector('footer').getBoundingClientRect().bottom");
   assert.ok(footerBottom<=844,'connection status fits below the table');
@@ -169,7 +187,7 @@ try {
   await guest.navigate(url);
   await guest.wait("document.documentElement?.dataset.ready && document.getElementById('mode').textContent==='Practice'",'offline practice');
   assert.deepEqual(errors,[]);
-  console.log('Chromium: mobile layout, QR install landing, two live WebRTC peers, checksum, touch, and offline practice');
+  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, and offline practice');
 } finally {
   await send('Browser.close').catch(()=>{});
   await exited;

@@ -1,0 +1,170 @@
+// Drives a Roc lockstep session over two channels: inputs on an unreliable,
+// unordered channel as compact binary packets, and control messages on the
+// reliable ordered channel. The clock and both channels are injected, so the
+// same code runs in the browser and in tests. See
+// docs/plan_context/lockstep.md.
+import {quantize} from './core-wasm.mjs';
+import {dialect} from './protocol.mjs';
+
+export const TICK_MS = 1000 / 120;
+export const FREEZE = 4, WINDOW = 36;
+const PINGS = 6, HEADER = 9, MAX_INPUTS = 64;
+const X_LIMIT = 12200, Y_LIMIT = 23400;
+
+// Round-trip samples from the last five seconds.
+export function latency(spanMs = 5000) {
+  const samples = [];
+  return {
+    add(rtt, at) {
+      if (!(rtt >= 0 && rtt < 10000)) return;
+      samples.push({rtt, at});
+      while (samples[0].at < at - spanMs) samples.shift();
+    },
+    get count() { return samples.length; },
+    // One-way delay at a percentile, estimated as half the round trip.
+    oneWay(fraction) {
+      if (!samples.length) return 0;
+      const sorted = samples.map(s => s.rtt).sort((a, b) => a - b);
+      return sorted[Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1)] / 2;
+    },
+  };
+}
+
+// Input delay: the 95th-percentile one-way latency in ticks, plus one tick.
+export const delayFor = oneWayMs => Math.min(12, Math.max(1, Math.ceil(oneWayMs / TICK_MS) + 1));
+
+// [ack, first, count, check tick, check digest, tick, sent, echo, held, x, y, ...]
+export function encodePacket(p) {
+  const values = new Float64Array(HEADER + 2 * p.inputs.length);
+  values.set([p.ack, p.first, p.inputs.length, p.check[0], p.check[1], p.tick, p.sent, p.echo, p.held]);
+  p.inputs.forEach(([x, y], i) => { values[HEADER + 2 * i] = x; values[HEADER + 2 * i + 1] = y; });
+  return values.buffer;
+}
+
+const whole = (n, most) => Number.isInteger(n) && n >= 0 && n <= most;
+
+export function decodePacket(buffer) {
+  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength % 8 || buffer.byteLength < HEADER * 8) return null;
+  const v = new Float64Array(buffer), count = v[2];
+  if (!whole(count, MAX_INPUTS) || v.length !== HEADER + 2 * count) return null;
+  if (![v[0], v[1], v[3], v[5]].every(n => whole(n, 2 ** 40)) || !whole(v[4], 0xffffffff)) return null;
+  if (![v[6], v[7], v[8]].every(Number.isFinite)) return null;
+  const inputs = [];
+  for (let i = 0; i < count; i++) {
+    const x = v[HEADER + 2 * i], y = v[HEADER + 2 * i + 1];
+    if (!whole(x, X_LIMIT) || !whole(y, Y_LIMIT)) return null;
+    inputs.push([x, y]);
+  }
+  return {ack: v[0], first: v[1], inputs, check: [v[3], v[4]], tick: v[5], sent: v[6], echo: v[7], held: v[8]};
+}
+
+const validSnapshot = s => s && Array.isArray(s.state?.puck) && s.state.puck.length === 5 &&
+  Array.isArray(s.state.score) && s.state.score.length === 2 && Array.isArray(s.state.mallets) &&
+  [s.state.tick, ...s.state.score].every(n => whole(n, 2 ** 40)) &&
+  [...s.state.puck, ...s.state.mallets.flat()].every(Number.isFinite) && s.state.mallets.flat().length === 4 &&
+  whole(s.hostFirst, 2 ** 40) && whole(s.guestFirst, 2 ** 40) &&
+  [s.host, s.guest].every(list => Array.isArray(list) && list.length <= 250 &&
+    list.every(p => Array.isArray(p) && p.length === 2 && whole(p[0], X_LIMIT) && whole(p[1], Y_LIMIT)));
+
+// One peer of a match. `role` is 'host' (south) or 'guest' (north). Call
+// receiveControl and receiveInput with what arrives, pump on a short timer,
+// and aim with the local touch in meters. `onState` gets each shown frame.
+export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted}) {
+  const side = role === 'host' ? 1 : 0, rtt = latency();
+  let session = null, delay = 0, tick = 0, debt = 0, last = 0, aimed = quantize(role === 'host' ? [.61, 2] : [.61, .34]);
+  let echo = 0, echoAt = 0, remoteTick = 0, sentAt = -Infinity, holdUntil = 0, pings = 0, shown = null;
+  let repairAsked = -Infinity, compatible = false;
+
+  function start(chosen) {
+    delay = chosen;
+    session = core.startSession({side, delay, freeze: FREEZE, window: WINDOW});
+    last = now();
+    onStarted?.({delay});
+  }
+  const ping = () => sendControl({type: 'ping', at: now()});
+
+  return {
+    get started() { return session !== null; },
+    get delay() { return delay; },
+    get tick() { return tick; },
+    open() { sendControl({type: 'hello', version: dialect}); },
+    aim(target) { aimed = quantize(target); },
+    // Returns false when the other side is incompatible or broke the protocol.
+    receiveControl(message) {
+      const t = now();
+      if (message?.type === 'hello') {
+        if (message.version !== dialect) return false;
+        compatible = true;
+        if (role === 'host') ping();
+      } else if (!compatible) {
+        return false;
+      } else if (message.type === 'ping' && Number.isFinite(message.at)) {
+        sendControl({type: 'pong', at: message.at});
+      } else if (message.type === 'pong' && role === 'host' && !session && Number.isFinite(message.at)) {
+        rtt.add(t - message.at, t);
+        if (++pings < PINGS) ping();
+        else {
+          const chosen = delayFor(rtt.oneWay(.95));
+          sendControl({type: 'start', delay: chosen});
+          start(chosen);
+        }
+      } else if (message.type === 'start' && role === 'guest' && !session) {
+        if (!whole(message.delay, 12) || message.delay < 1) return false;
+        start(message.delay);
+      } else if (message.type === 'repair' && role === 'host' && session) {
+        sendControl({type: 'snapshot', snapshot: session.snapshot()});
+      } else if (message.type === 'snapshot' && role === 'guest' && session) {
+        if (!validSnapshot(message.snapshot)) return false;
+        session.restore(message.snapshot);
+        repairAsked = -Infinity;
+      }
+      return true;
+    },
+    receiveInput(buffer) {
+      const packet = decodePacket(buffer);
+      if (!packet) return false;
+      const t = now();
+      if (packet.echo > 0) rtt.add(t - packet.echo - packet.held, t);
+      echo = packet.sent; echoAt = t; remoteTick = packet.tick;
+      session?.receive(packet);
+      return true;
+    },
+    // Advance the timeline by the ticks real time allows, schedule the local
+    // aim for each, show the frame and send the packet. `aim` is a target in
+    // meters, or a function from the fraction of this pump's ticks done to a
+    // target, which spreads a display frame's move evenly across its ticks.
+    pump(aim) {
+      if (!session) return null;
+      const t = now();
+      debt += t - last; last = t;
+      let due = Math.floor(debt / TICK_MS);
+      debt -= due * TICK_MS;
+      // Ahead of the other peer by more than a tick: yield one tick per 250 ms.
+      const ahead = tick - (remoteTick + rtt.oneWay(.5) / TICK_MS) > 1;
+      if (due > 0 && ahead && t >= holdUntil) { holdUntil = t + 250; due--; }
+      // Hold the timeline one tick past the prediction window, where the
+      // session reports a stall.
+      const room = shown ? Math.max(0, shown.confirmed + WINDOW + 1 - tick) : due;
+      if (due > room) { due = room; debt = 0; }
+      for (let n = 1; n <= due; n++) {
+        const target = typeof aim === 'function' ? aim(n / due) : aim;
+        if (target) aimed = quantize(target);
+        tick++;
+        session.schedule(tick, aimed);
+      }
+      const advanced = due > 0;
+      shown = {...session.frame(tick), advanced};
+      if (advanced || t - sentAt >= 33) {
+        const packet = session.outgoing();
+        sendInput(encodePacket({...packet, tick, sent: t, echo, held: echo ? t - echoAt : 0}));
+        sentAt = t;
+      }
+      if (shown.desync && role === 'guest' && t - repairAsked > 1000) {
+        sendControl({type: 'repair', tick: shown.confirmed});
+        repairAsked = t;
+      }
+      onState?.(shown);
+      return shown;
+    },
+  };
+}

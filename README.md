@@ -78,11 +78,27 @@ offline cache finishes, then you can practice offline.
   Both peers verify the same pinned Wasm bytes. The physics and wire-code
   content and Wasm digest determine the compatibility ID. Canvas layout and
   input presentation use browser arithmetic outside the simulation.
-- `web/protocol.mjs` sends the two accepted mallet targets for every tick,
-  batching up to four ticks on a reliable ordered RTCDataChannel. The guest
-  replays those inputs. The host sends an initial snapshot, checksums once
-  per simulated second, and a repair snapshot on mismatch. A digest
-  contains the tick, score, puck state and both mallet positions.
+- `core/` is the game's simulation in Roc, compiled to `core.wasm`. Its
+  physics step and practice opponent port `web/physics.mjs`, whose floating
+  point it reproduces bit for bit: plain arithmetic is native Wasm binary64,
+  and hypot and exp call CoreMath's exports from a small Zig host, wasm to
+  wasm. `web/core-wasm.mjs` binds the two modules and checks both digests.
+  The JavaScript physics stays as the reference the tests compare against.
+- `core/Lockstep.roc` runs a match as deterministic lockstep. Each peer
+  simulates both mallets from the same inputs, scheduled a few ticks ahead.
+  It freezes briefly when the other player's input is late, then predicts
+  by repeating that player's last input, rewinding to the confirmed state
+  when the real input arrives, and stalls past a 36-tick window. Peers
+  compare checksums once per simulated second; on a mismatch the host's
+  snapshot repairs the guest. A digest covers the tick, score, puck state
+  and both mallet positions. See
+  [docs/plan_context/lockstep.md](docs/plan_context/lockstep.md).
+- `web/lockstep.mjs` carries a session over two RTCDataChannels: binary
+  input packets on an unreliable unordered channel, repeated until
+  acknowledged, and JSON control messages (hello, latency pings, start,
+  repair, snapshot) on a reliable ordered one. The host sets the input
+  delay from the measured round trip, and a peer running ahead yields a
+  tick at a time.
 - `server.mjs` serves the PWA and holds short-lived offer/answer rooms.
   It serves the invite QR and keeps the host polling token out of the
   invite. No simulation runs on the server. The network pilot uses no
@@ -91,16 +107,18 @@ offline cache finishes, then you can practice offline.
 
 ## Handoff
 
-`./test` builds the actual PWA and runs tests on its shipped CoreMath
-binary, deterministic replay and desync recovery, signaling, and icon
-assets. On Linux it also runs Chromium with two mobile-sized tabs,
-WebRTC, touch input and offline reloading.
+`./test` builds the actual PWA and runs tests on its shipped Roc core and
+CoreMath binaries: bit-exact parity with the reference physics, replay
+fixtures, lockstep peers over a simulated lossy network with desync
+repair, signaling, and icon assets. On Linux it also runs Chromium with two
+mobile-sized tabs playing in lockstep over WebRTC with injected delay and
+loss, touch input and offline reloading.
 
-For a Roc + Joy follow-on, start by exposing the same pure `step` interface
-and reusing the replay inputs and state digests. Test the pinned CoreMath
-host boundary inside a Joy app, then bring across touch, Canvas, WebRTC,
-and installation separately. The current browser code is a runnable
-reference. The first real-device pass is tracked in [PLAN.md](PLAN.md).
+The Roc core is the simulation; the interface around it is still the
+JavaScript in `web/`. Moving the interface to Joy is tracked in
+[PLAN.md](PLAN.md), with notes in
+[docs/plan_context/roc-joy.md](docs/plan_context/roc-joy.md), as is the
+first real-device pass.
 
 References: [USAA air hockey rules](https://goldstandardairhockey.com/usaa-official-rules-of-air-hockey/),
 [MDN WebRTC data channels](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Using_data_channels),
