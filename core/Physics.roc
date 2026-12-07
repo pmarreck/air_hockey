@@ -40,7 +40,7 @@ Physics :: [].{
 			return state
 		}
 		slide_decay = CoreMath.exp!(F64.negate(0.00075))
-		spin_decay = CoreMath.exp!(F64.negate(0.0021))
+		spin_decay = CoreMath.exp!(F64.negate(0.001))
 		substep!(state, north_target, south_target, { slide: slide_decay, spin: spin_decay }, 0)
 	}
 
@@ -92,23 +92,41 @@ middle_x = 0.61
 middle_y : F64
 middle_y = 1.17
 
+## Physics version 2: the goal mouths and the mallets are twice regulation
+## size, as in web/physics.mjs.
 left_post : F64
-left_post = 0.455
+left_post = 0.30
 
 right_post : F64
-right_post = 0.765
+right_post = 0.92
 
 r : F64
 r = 0.037
 
 mr : F64
-mr = 0.0505
+mr = 0.101
 
 post : F64
 post = 0.012
 
 h : F64
 h = 0.0020833333333333333
+
+## Air drag per substep for each meter per second of speed: MOTION.air in
+## web/physics.mjs times h.
+air_drag : F64
+air_drag = 0.6 * h
+
+## How much friction can act where the puck slides across a mallet, post or
+## rail, as a share of the collision's normal impulse.
+mallet_grip : F64
+mallet_grip = 0.25
+
+post_grip : F64
+post_grip = 0.10
+
+rail_grip : F64
+rail_grip = 0.15
 
 right : F64
 right = width - r
@@ -139,6 +157,11 @@ mallet_overlap = r + mr
 
 post_overlap : F64
 post_overlap = r + post
+
+## Past this line a puck at rest against the south end wall is out of every
+## mallet's reach from behind.
+dead_south : F64
+dead_south = height - mallet_overlap
 
 ## WebAssembly's f64.max and f64.min, which CoreMath's clamp uses: NaN wins,
 ## and +0 counts as larger than -0. F64.max and F64.min compare with `>` and
@@ -194,8 +217,8 @@ striker! = |pos, target, north, time_left| {
 }
 
 ## Resolve the puck against a round body at (cx, cy) moving at (cvx, cvy).
-hit! : Physics.Puck, F64, F64, F64, F64, F64, F64 => Physics.Puck
-hit! = |puck, cx, cy, cvx, cvy, clearance, restitution| {
+hit! : Physics.Puck, F64, F64, F64, F64, F64, F64, F64 => Physics.Puck
+hit! = |puck, cx, cy, cvx, cvy, clearance, restitution, grip| {
 	dx = sub!(puck.x, cx)
 	dy = sub!(puck.y, cy)
 	distance = CoreMath.hypot!(dx, dy)
@@ -230,7 +253,7 @@ hit! = |puck, cx, cy, cvx, cvy, clearance, restitution| {
 	ty = nx
 	normal_impulse = mul!(F64.negate(incoming), add!(1.0, restitution))
 	slip = sub!(add!(mul!(vx, tx), mul!(vy, ty)), mul!(puck.spin, r))
-	friction_limit = mul!(normal_impulse, 0.10)
+	friction_limit = mul!(normal_impulse, grip)
 	slip_impulse = clamp(mul!(slip, F64.negate(0.29)), F64.negate(friction_limit), friction_limit)
 	{
 		x,
@@ -251,7 +274,7 @@ rail! = |puck, nx, ny| {
 	tx = F64.negate(ny)
 	ty = nx
 	impulse = mul!(incoming, F64.negate(1.88))
-	limit = mul!(impulse, 0.08)
+	limit = mul!(impulse, rail_grip)
 	slip = sub!(add!(mul!(puck.vx, tx), mul!(puck.vy, ty)), mul!(puck.spin, r))
 	tangential = clamp(mul!(slip, F64.negate(0.25)), F64.negate(limit), limit)
 	{
@@ -264,19 +287,21 @@ rail! = |puck, nx, ny| {
 
 slide! : Physics.Puck, Motion, Motion, Decay => Physics.Puck
 slide! = |puck, north, south, decay| {
+	# Table friction and air drag, which grows with the speed.
+	slowed = div!(decay.slide, add!(1.0, mul!(air_drag, CoreMath.hypot!(puck.vx, puck.vy))))
 	moved = {
 		x: add!(puck.x, mul!(puck.vx, h)),
 		y: add!(puck.y, mul!(puck.vy, h)),
-		vx: mul!(puck.vx, decay.slide),
-		vy: mul!(puck.vy, decay.slide),
+		vx: mul!(puck.vx, slowed),
+		vy: mul!(puck.vy, slowed),
 		spin: mul!(puck.spin, decay.spin),
 	}
-	by_north = hit!(moved, north.x, north.y, north.vx, north.vy, mallet_overlap, 0.91)
-	by_south = hit!(by_north, south.x, south.y, south.vx, south.vy, mallet_overlap, 0.91)
-	post1 = hit!(by_south, left_post, 0.0, 0.0, 0.0, post_overlap, 0.84)
-	post2 = hit!(post1, right_post, 0.0, 0.0, 0.0, post_overlap, 0.84)
-	post3 = hit!(post2, left_post, height, 0.0, 0.0, post_overlap, 0.84)
-	post4 = hit!(post3, right_post, height, 0.0, 0.0, post_overlap, 0.84)
+	by_north = hit!(moved, north.x, north.y, north.vx, north.vy, mallet_overlap, 0.91, mallet_grip)
+	by_south = hit!(by_north, south.x, south.y, south.vx, south.vy, mallet_overlap, 0.91, mallet_grip)
+	post1 = hit!(by_south, left_post, 0.0, 0.0, 0.0, post_overlap, 0.84, post_grip)
+	post2 = hit!(post1, right_post, 0.0, 0.0, 0.0, post_overlap, 0.84, post_grip)
+	post3 = hit!(post2, left_post, height, 0.0, 0.0, post_overlap, 0.84, post_grip)
+	post4 = hit!(post3, right_post, height, 0.0, 0.0, post_overlap, 0.84, post_grip)
 	west = if (post4.x < r) rail!({ ..post4, x: r }, 1.0, 0.0) else post4
 	east = if (west.x > right) rail!({ ..west, x: right }, F64.negate(1.0), 0.0) else west
 	ends =
@@ -308,16 +333,31 @@ substep! = |state, north_target, south_target, decay, slice| {
 	puck = slide!(state.puck, north, south, decay)
 	moved = { ..state, puck, north: { x: north.x, y: north.y }, south: { x: south.x, y: south.y } }
 	if puck.y < near_goal or puck.y > far_goal {
+		# The side that conceded serves.
 		scored =
 			if puck.y < near_goal {
-				{ ..moved, south_score: moved.south_score + 1, puck: { x: middle_x, y: 0.38, vx: 0.0, vy: 0.5, spin: 0.0 } }
+				{ ..moved, south_score: moved.south_score + 1, puck: serve(Bool.True) }
 			} else {
-				{ ..moved, north_score: moved.north_score + 1, puck: { x: middle_x, y: 1.96, vx: 0.0, vy: F64.negate(0.5), spin: 0.0 } }
+				{ ..moved, north_score: moved.north_score + 1, puck: serve(Bool.False) }
 			}
 		return { ..scored, tick: scored.tick + 1 }
 	}
+	# A puck at rest against an end wall, where no mallet can get behind it,
+	# would stall the game. That half's player serves it again.
+	if (puck.y < mallet_overlap or puck.y > dead_south) and CoreMath.hypot!(puck.vx, puck.vy) < 0.01 {
+		return substep!({ ..moved, puck: serve(puck.y < middle_y) }, north_target, south_target, decay, slice + 1)
+	}
 	substep!(moved, north_target, south_target, decay, slice + 1)
 }
+
+## A serve from one half toward the middle, clear of a mallet at its home spot.
+serve : Bool -> Physics.Puck
+serve = |north|
+	if north {
+		{ x: middle_x, y: 0.52, vx: 0.0, vy: 0.5, spin: 0.0 }
+	} else {
+		{ x: middle_x, y: 1.82, vx: 0.0, vy: F64.negate(0.5), spin: 0.0 }
+	}
 
 # Distances for lining up a shot, in multiples of mallet-to-puck contact.
 behind : F64

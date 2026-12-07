@@ -35,9 +35,11 @@ function rink(ctx) {
   ctx.fillStyle='#eaf0f2b0';ctx.fill();
   ctx.lineWidth=3;ctx.stroke();
   circle(ctx,215,390,4);ctx.fillStyle='#39678c';ctx.fill();
+  // Goal creases: an inner arc through the goal posts and a wider outer one.
+  const crease=(xOf(TABLE.rightPost)-xOf(TABLE.leftPost))/2;
   for(const [y,tint,start,end] of [[top,'#b6433b',0,Math.PI],[749,'#236aa0',Math.PI,2*Math.PI]]){
-    ctx.beginPath();ctx.arc(215,y,86,start,end);ctx.strokeStyle=tint;ctx.lineWidth=3;ctx.stroke();
-    ctx.beginPath();ctx.arc(215,y,47,start,end);ctx.lineWidth=1;ctx.stroke();
+    ctx.beginPath();ctx.arc(215,y,crease*1.45,start,end);ctx.strokeStyle=tint;ctx.lineWidth=3;ctx.stroke();
+    ctx.beginPath();ctx.arc(215,y,crease,start,end);ctx.lineWidth=1;ctx.stroke();
   }
   ctx.restore();
   for(const y of [19,744]){
@@ -78,11 +80,24 @@ export function resolution(rect,pixelRatio) {
   return Math.min(4,Math.max(1,Math.ceil(fitted*4)/4));
 }
 
+// Two white dots near the puck's edge, opposite each other at `angle`, so
+// its spin shows. Angles turn x toward y in table coordinates, as the
+// physics' spin does.
+function spinDots(ctx,x,y,r,angle) {
+  const dx=Math.cos(angle)*r*.6, dy=Math.sin(angle)*r*.6;
+  ctx.fillStyle='#f4f7f8';
+  for (const sign of [1,-1]) {circle(ctx,x+sign*dx,y+sign*dy,r*.15);ctx.fill();}
+}
+
+// The fastest turn drawn, in radians per second. Faster spin would alias
+// into a strobe at display frame rates, so it is shown at this rate.
+const SHOWN_SPIN=25;
+
 export function table(canvas) {
   const ctx=canvas.getContext('2d'), back=document.createElement('canvas'), bg=back.getContext('2d');
   // The canvas is drawn at the resolution of the space it fills, so the rink
   // stays sharp whether it fills a phone or a desktop window's height.
-  let pixels=0, stale=true;
+  let pixels=0, stale=true, turned=0, drawn=performance.now();
   const changed=()=>{stale=true;};
   new ResizeObserver(changed).observe(canvas);
   addEventListener('resize',changed);
@@ -98,12 +113,16 @@ export function table(canvas) {
   }
   function render(state,side) {
     if (stale) fit();
+    const now=performance.now(), spin=state.puck[4];
+    turned=(turned+Math.max(-SHOWN_SPIN,Math.min(SHOWN_SPIN,spin))*Math.min(.1,(now-drawn)/1000))%(2*Math.PI);
+    drawn=now;
     ctx.clearRect(0,0,W,H);
     ctx.save();
     if (side===0) {ctx.translate(W,H);ctx.rotate(Math.PI);}
     ctx.drawImage(back,0,0,W,H);
     for (const [i,p] of state.mallets.entries()) disc(ctx,xOf(p[0]),yOf(p[1]),TABLE.mallet*perMeter,i===0?C.red:C.blue,true);
     disc(ctx,xOf(state.puck[0]),yOf(state.puck[1]),TABLE.puck*perMeter,['#464a50','#292e34','#10161c'],false);
+    spinDots(ctx,xOf(state.puck[0]),yOf(state.puck[1]),TABLE.puck*perMeter,turned);
     ctx.restore();
   }
   function target(clientX,clientY,side) {

@@ -64,7 +64,7 @@ test('the Roc core reproduces the recorded replay checkpoints', () => {
 // Recorded by scripts/record-dense-replay.mjs: 400 spans of frequent mallet,
 // post and rail contacts, checked after every span. Unlike replay-v1, it
 // fails a one-ulp collision change or a naive hypot without the reference.
-const dense = JSON.parse(await readFile(new URL('replay-dense-v1.json', import.meta.url), 'utf8'));
+const dense = JSON.parse(await readFile(new URL('replay-dense-v2.json', import.meta.url), 'utf8'));
 
 test('the reference and the Roc core both reproduce the dense collision replay', () => {
   assert.equal(dense.checkpoints.length, dense.spans.length + 1);

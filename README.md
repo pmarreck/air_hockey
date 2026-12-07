@@ -83,12 +83,19 @@ offline cache finishes, then you can practice offline.
 
 - `web/physics.mjs` advances a single fixed 120 Hz tick with four collision
   substeps. Coordinates are in meters, speed is in meters per second, and
-  spin is in radians per second. The planar model includes low drag, moving
-  mallet impacts, restitution, tangential friction, rounded posts, and
-  goals that count when the whole puck crosses the line. The table is based
-  on a full-size 8 ft machine. Puck loft and out-of-plane motion are outside
-  this model. The coefficients are physically motivated starting values
-  awaiting measurement from a real table.
+  spin is in radians per second. The planar model includes table friction,
+  air drag that grows with the square of the speed, moving paddle impacts,
+  restitution, friction between sliding surfaces that trades sideways speed
+  for spin and back, rounded posts, and goals that count when the whole puck
+  crosses the line. The table is based on a full-size 8 ft machine, with
+  paddles and goal mouths twice regulation size (physics version 2) so a
+  paddle shows around a fingertip on a phone. The air drag is far stronger
+  than real air's, a game-feel choice for a table shrunk onto a phone; the
+  other coefficients are physically motivated starting values awaiting
+  measurement from a real table. A puck at rest against an end wall, where
+  no paddle can reach behind it, is served again from that half. Puck loft
+  and out-of-plane motion are outside this model. The version 1 replays stay
+  in [tests/fixtures/physics-v1](tests/fixtures/physics-v1) as a record.
 - `web/core.mjs` compiles and reuses parameterized CoreMath Worth functions.
   Both peers verify the same pinned Wasm bytes. The physics and wire-code
   content and Wasm digest determine the compatibility ID. Canvas layout and

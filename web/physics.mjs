@@ -1,6 +1,16 @@
-// SI units. The renderer and wire use the same table coordinates.
+// SI units. The renderer and wire use the same table coordinates. Physics
+// version 2: the mallets ("paddles" to players) and the goal mouths are twice
+// regulation size, so a paddle shows around a fingertip on a phone and still
+// covers the same share of the goal.
 export const TABLE = Object.freeze({width:1.22, length:2.34, middleX:.61, middleY:1.17,
-  opening:.31, leftPost:.455, rightPost:.765, puck:.037, mallet:.0505, post:.012});
+  opening:.62, leftPost:.30, rightPost:.92, puck:.037, mallet:.101, post:.012});
+// How the puck slows and spins. The table's friction takes a fixed share of
+// the speed in each substep, and air drag grows with the square of the speed,
+// so a hard shot loses most of its pace crossing the table while a slow puck
+// glides on. Spin comes from friction where the puck slides across a paddle,
+// post or rail, and changes the puck's next carom the same way.
+export const MOTION = Object.freeze({friction:-.00075, air:.6, spinDecay:-.001,
+  malletGrip:.25, postGrip:.10, railGrip:.15});
 export const HZ = 120;
 export const WON_AT = 7;
 export const finished = state => state.score.some(score => score >= WON_AT);
@@ -19,7 +29,12 @@ export function createPhysics(m) {
   const farGoal = add(height,r), nearGoal = negate(r);
   const outerMallet = sub(width,mr), maxNorth = sub(middleY,mr), minSouth = add(middleY,mr);
   const southLimit = sub(height,mr), malletOverlap = add(r,mr), postOverlap = add(r,post);
-  const slideDecay = m.friction(-.00075), spinDecay = m.friction(-.0021);
+  const deadSouth = sub(height,malletOverlap);
+  // A serve from one half toward the middle, clear of a mallet at its home spot.
+  const serve = north => [middleX,north ? .52 : 1.82,0,north ? .5 : -.5,0];
+  const slideDecay = m.friction(MOTION.friction), spinDecay = m.friction(MOTION.spinDecay);
+  // Air drag per substep for each meter per second of speed.
+  const airDrag = mul(MOTION.air,h);
   const stops = [[leftPost,0],[rightPost,0],[leftPost,height],[rightPost,height]];
 
   // Time left in the tick at each substep. A mallet spreads a tick's move
@@ -39,7 +54,7 @@ export function createPhysics(m) {
     return [nextX,nextY,vx,vy];
   }
 
-  function hit(puck, cx, cy, cvx, cvy, clearance, restitution) {
+  function hit(puck, cx, cy, cvx, cvy, clearance, restitution, grip) {
     const dx = sub(puck[0],cx), dy = sub(puck[1],cy);
     const distance = length(dx,dy);
     if (distance >= clearance) return puck;
@@ -54,7 +69,7 @@ export function createPhysics(m) {
     const tx = negate(ny), ty = nx;
     const normalImpulse = mul(negate(incoming),add(1,restitution));
     const slip = sub(dot(vx,vy,tx,ty),mul(puck[4],r));
-    const frictionLimit = mul(normalImpulse,.10);
+    const frictionLimit = mul(normalImpulse,grip);
     const slipImpulse = clamp(mul(slip,-.29),negate(frictionLimit),frictionLimit);
     return [x,y,add(offset(puck[2],nx,normalImpulse),mul(tx,slipImpulse)),
       add(offset(puck[3],ny,normalImpulse),mul(ty,slipImpulse)),
@@ -66,7 +81,7 @@ export function createPhysics(m) {
     if (incoming >= 0) return;
     const tx = negate(ny), ty = nx;
     const impulse = mul(incoming,-1.88);
-    const limit = mul(impulse,.08);
+    const limit = mul(impulse,MOTION.railGrip);
     const slip = sub(dot(puck[2],puck[3],tx,ty),mul(puck[4],r));
     const tangential = clamp(mul(slip,-.25),negate(limit),limit);
     puck[2] = add(offset(puck[2],nx,impulse),mul(tx,tangential));
@@ -76,10 +91,11 @@ export function createPhysics(m) {
 
   function slide(puck, north, south) {
     const [x,y] = move(puck[0],puck[1],puck[2],puck[3],h);
-    let next = [x,y,mul(puck[2],slideDecay),mul(puck[3],slideDecay),mul(puck[4],spinDecay)];
-    next = hit(next,...north,malletOverlap,.91);
-    next = hit(next,...south,malletOverlap,.91);
-    for (const [px,py] of stops) next = hit(next,px,py,0,0,postOverlap,.84);
+    const decay = div(slideDecay,add(1,mul(airDrag,length(puck[2],puck[3]))));
+    let next = [x,y,mul(puck[2],decay),mul(puck[3],decay),mul(puck[4],spinDecay)];
+    next = hit(next,...north,malletOverlap,.91,MOTION.malletGrip);
+    next = hit(next,...south,malletOverlap,.91,MOTION.malletGrip);
+    for (const [px,py] of stops) next = hit(next,px,py,0,0,postOverlap,.84,MOTION.postGrip);
     if (next[0] < r) { next[0]=r; rail(next,1,0); }
     if (next[0] > right) { next[0]=right; rail(next,-1,0); }
     if (next[0] <= leftPost || next[0] >= rightPost) {
@@ -106,8 +122,14 @@ export function createPhysics(m) {
       if (puck[1] < nearGoal || puck[1] > farGoal) {
         const northConceded = puck[1] < nearGoal;
         score = northConceded ? [score[0],score[1]+1] : [score[0]+1,score[1]];
-        puck = [middleX,northConceded ? .38 : 1.96,0,northConceded ? .5 : -.5,0];
+        // The side that conceded serves.
+        puck = serve(northConceded);
         break;
+      }
+      // A puck at rest against an end wall, where no mallet can get behind
+      // it, would stall the game. That half's player serves it again.
+      if ((puck[1] < malletOverlap || puck[1] > deadSouth) && length(puck[2],puck[3]) < .01) {
+        puck = serve(puck[1] < middleY);
       }
     }
     return {tick:state.tick+1,score,puck,mallets};
