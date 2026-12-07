@@ -3,12 +3,14 @@ import {cp,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {crc32,deflateSync} from 'node:zlib';
 
-const [out,packagePath,commit,count]=process.argv.slice(2);
+const [out,packagePath,commit,count,corePath]=process.argv.slice(2);
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 await cp('web',out,{recursive:true});
 const library=join(packagePath,'share','core-math');
 const wasm=await readFile(join(packagePath,'lib','core-math.wasm'));
 await writeFile(join(out,'core-math.wasm'),wasm);
+const coreWasm=await readFile(join(corePath,'core.wasm'));
+await writeFile(join(out,'core.wasm'),coreWasm);
 await mkdir(join(out,'core-math'));
 for (const name of (await readdir(library)).filter(name=>/^batch(?:-.+)?\.mjs$/.test(name))) {
   await cp(join(library,name),join(out,'core-math',name));
@@ -16,8 +18,8 @@ for (const name of (await readdir(library)).filter(name=>/^batch(?:-.+)?\.mjs$/.
 await cp(join(library,'licenses'),join(out,'licenses'),{recursive:true});
 const provenance=JSON.parse(await readFile(join(library,'provenance.json'),'utf8'));
 const provider='core-math-wasm/sha256:'+sha(wasm);
-const compatibility=sha(JSON.stringify([provider,...await Promise.all(
-  ['core.mjs','physics.mjs','protocol.mjs'].map(file=>readFile(join(out,file)).then(sha)))]));
+const compatibility=sha(JSON.stringify([provider,sha(coreWasm),...await Promise.all(
+  ['core.mjs','core-wasm.mjs','physics.mjs','protocol.mjs'].map(file=>readFile(join(out,file)).then(sha)))]));
 const revision=count&&/^[a-f0-9]{40}$/.test(commit)?'r'+count+'-'+commit.slice(0,6):'Development build';
 await writeFile(join(out,'build-info.mjs'),'export const build = '+JSON.stringify({
   revision,commit,provider,coreMathCommit:provenance.commit,compatibility,
@@ -53,7 +55,7 @@ for (const [name,size] of [['apple-touch-icon',180],['192',192],['512',512],['ma
 }
 const assets=[
   '/','/style.css','/app.mjs','/core.mjs','/physics.mjs','/protocol.mjs','/pairing.mjs','/table.mjs',
-  '/app.webmanifest','/build-info.mjs','/core-math.wasm',
+  '/app.webmanifest','/build-info.mjs','/core-math.wasm','/core-wasm.mjs','/core.wasm',
   ...(await readdir(join(out,'core-math'))).sort().map(x=>'/core-math/'+x),
   ...(await readdir(join(out,'icons'))).sort().map(x=>'/icons/'+x),
 ];

@@ -33,8 +33,36 @@
         '';
         meta.mainProgram = "roc";
       };
+      # The deterministic core: Roc physics on a small wasm platform whose host
+      # forwards math to core_math_wasm, bound by the embedder as an import.
+      core = pkgs.stdenvNoCC.mkDerivation {
+        pname = "air-hockey-core";
+        version = "0.1.0";
+        src = pkgs.lib.fileset.toSource { root = ./core; fileset = ./core; };
+        nativeBuildInputs = [ roc pkgs.zig_0_17 ];
+        strictDeps = true;
+        dontConfigure = true;
+        buildPhase = ''
+          runHook preBuild
+          export HOME="$TMPDIR/home" XDG_CACHE_HOME="$TMPDIR/cache"
+          export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-global" ZIG_LOCAL_CACHE_DIR="$TMPDIR/zig-local"
+          mkdir -p "$HOME" platform/targets/wasm32
+          zig build-obj -target wasm32-freestanding -O ReleaseSmall -fno-entry \
+            platform/host.zig -femit-bin=platform/targets/wasm32/host.wasm
+          roc fmt --check .
+          roc check main.roc
+          roc test main.roc
+          roc build --target=wasm32 --opt=speed --output=core.wasm main.roc
+          runHook postBuild
+        '';
+        installPhase = ''
+          runHook preInstall
+          install -Dm444 core.wasm "$out/core.wasm"
+          runHook postInstall
+        '';
+      };
     in {
-      inherit roc;
+      inherit roc core;
       default = pkgs.stdenvNoCC.mkDerivation {
         pname = "air-hockey";
         version = "0.1.0";
@@ -51,7 +79,7 @@
           mkdir -p "$out/bin" "$out/share/air-hockey"
           cp server.mjs "$out/share/air-hockey/"
           node scripts/package.mjs "$out/share/air-hockey/web" ${math} \
-            '${self.rev or self.dirtyRev or "source"}' '${if self ? revCount then toString self.revCount else ""}'
+            '${self.rev or self.dirtyRev or "source"}' '${if self ? revCount then toString self.revCount else ""}' ${core}
           makeWrapper ${pkgs.lib.getExe pkgs.nodejs} "$out/bin/air-hockey" \
             --add-flags "$out/share/air-hockey/server.mjs" --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.qrencode ]}
           runHook postInstall
