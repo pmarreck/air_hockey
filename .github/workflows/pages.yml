@@ -1,0 +1,58 @@
+name: Test and publish the game
+
+on:
+  push:
+    branches: [yolo]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The build is labeled with the number of commits it contains.
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31.11.5
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      # tests/networks.mjs gives each player's browser its own network
+      # namespace, which Ubuntu's AppArmor policy denies unprivileged users.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Run the complete Nix gate and build
+        id: test
+        run: |
+          ./test | tee "$RUNNER_TEMP/test.log"
+          site=$(head -n 1 "$RUNNER_TEMP/test.log")
+          echo "site=$site/share/air-hockey/web" >> "$GITHUB_OUTPUT"
+          revision=$(grep -o '"revision":"[^"]*"' "$site/share/air-hockey/web/build-info.mjs" | cut -d'"' -f4)
+          printf 'Air Hockey build `%s`\n' "$revision" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ steps.test.outputs.site }}
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/yolo'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Deploy the tested game
+        id: deployment
+        uses: actions/deploy-pages@v4
