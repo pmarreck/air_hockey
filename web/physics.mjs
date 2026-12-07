@@ -108,8 +108,53 @@ export function createPhysics(m) {
     return {tick:state.tick+1,score,puck,mallets};
   }
 
+  // Distances for lining up a shot, in multiples of mallet-to-puck contact.
+  const behind = negate(mul(malletOverlap,.5)), touching = negate(malletOverlap);
+  const clearSide = mul(malletOverlap,1.1), wide = mul(malletOverlap,1.4);
+  const windup = negate(mul(malletOverlap,1.6)), committed = mul(malletOverlap,1.7);
+  const reachable = ([px,py]) => px >= mr && px <= outerMallet && py >= mr && py <= maxNorth;
+
+  // Shoot a slow puck toward the far goal. Work in a frame along the line from
+  // the puck to that goal: line up behind the puck, then drive at it. A mallet
+  // that is beside or ahead of the puck first steps out sideways and circles
+  // behind it, so it never knocks the puck toward its own goal. A puck on a
+  // rail leaves no room on that side, so the mallet circles the other way.
+  // Against a rail or the goal line the wind-up point can lie outside the
+  // mallet's half. Then any spot behind the puck within 75 degrees of the line
+  // will do, because the shot still carries the puck away from the goal.
+  // The shot aims at the puck's center, which the striker reaches at full
+  // speed. A mallet close behind the puck and within 60 degrees of the line
+  // stays committed, so a shot that drifts slightly as it closes still lands.
+  function shoot([x,y], [mx,my]) {
+    const gx = sub(middleX,x), gy = sub(height,y), gl = length(gx,gy);
+    const dx = div(gx,gl), dy = div(gy,gl);
+    const rx = sub(mx,x), ry = sub(my,y);
+    const along = dot(rx,ry,dx,dy), across = dot(rx,ry,negate(dy),dx);
+    const at = (a,c) => [offset(offset(x,dx,a),negate(dy),c), offset(offset(y,dy,a),dx,c)];
+    // Cones behind the puck around the line to the goal: 45, 60 and 75 degrees.
+    const ahead = negate(along), steep = mul(ahead,1.73), angled = mul(ahead,3.73);
+    const lined = along < behind && across < ahead && across > along;
+    const holding = along < behind && across < steep && across > negate(steep) && length(rx,ry) < committed;
+    const angledIn = along < 0 && across < angled && across > negate(angled);
+    if (lined || holding) return [x,y];
+    if (along < touching) {
+      const spot = at(windup,0);
+      return reachable(spot) || !angledIn ? spot : [x,y];
+    }
+    const side = across < 0 ? negate(wide) : wide;
+    if (angledIn && !reachable(at(windup,side))) return [x,y];
+    // No room beside the puck on this side: get clear ahead, then cross over.
+    if (!reachable(at(0,side)) && reachable(at(0,negate(side)))) {
+      return along < malletOverlap ? at(wide,across) : at(along,negate(side));
+    }
+    if (across >= clearSide || across <= negate(clearSide)) return at(windup,side);
+    return at(along,side);
+  }
+
   function bot(state) {
     const [x,y,vx,vy] = state.puck;
+    // A slow puck on this half would otherwise come to rest out of reach.
+    if (y < middleY && length(vx,vy) < 1) return shoot(state.puck,state.mallets[0]);
     if (y < middleY && vy < 0) return [x,clamp(sub(y,.095),.13,.8)];
     return [clamp(offset(x,vx,.17),.25,.97),.34];
   }

@@ -34,6 +34,26 @@ test('moving mallets strike at plausible speed and remain on their own side',()=
   assert.ok(s.mallets[0][1]<=TABLE.middleY-TABLE.mallet&&s.mallets[1][1]>=TABLE.middleY+TABLE.mallet);
 });
 
+test('the practice opponent clears a resting puck from anywhere on its half',()=>{
+  // Regression: the opponent only chased a puck moving toward its own goal,
+  // so a puck that came to rest on its half stayed there for good.
+  const home=idle[1], failures=[];
+  for (const start of [[.61,.34],[.61,1.1],[.15,.6],[1.07,.9]])
+    for (const x of [.05,.2,.4,.61,.8,1,1.17])
+      for (const y of [.1,.25,.4,.55,.7,.85,1,1.12]) {
+        if (Math.hypot(x-start[0],y-start[1])<TABLE.puck+TABLE.mallet) continue;
+        let s={...newMatch(),puck:[x,y,0,0,0],mallets:[start,home]}, ticks=0;
+        // Five simulated seconds, inside the seven-second rule for a puck on one half.
+        while (s.puck[1]<TABLE.middleY&&s.score[1]===0&&ticks<600) {
+          s=physics.step(s,[physics.bot(s),home]);
+          ticks++;
+        }
+        if (s.score[1]!==0) failures.push(`own goal from ${x},${y} with the opponent at ${start}`);
+        else if (s.puck[1]<TABLE.middleY) failures.push(`stuck at ${x},${y} with the opponent at ${start}`);
+      }
+  assert.deepEqual(failures,[]);
+});
+
 test('fast shots score once only through the mouth, while a near-post shot deflects',()=>{
   const kick=x=>advance({...newMatch(),puck:[x,.18,0,-16,0]},6);
   assert.deepEqual(kick(.61).score,[0,1]);
