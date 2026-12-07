@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+set -eu
+CDPATH= cd "$(dirname "$0")"
+site=$(./build --no-link --print-build-logs --print-out-paths "$@")
+printf '%s\n' "$site"
+if [ "$(uname -s)" = Linux ]; then
+  nix run .#browser-check -- "$site"
+else
+  printf '%s\n' 'Chromium network integration requires Linux. The Nix unit and artifact tests passed.'
+fi

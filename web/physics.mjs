@@ -1,0 +1,118 @@
+// SI units. The renderer and wire use the same table coordinates.
+export const TABLE = Object.freeze({width:1.22, length:2.34, middleX:.61, middleY:1.17,
+  opening:.31, leftPost:.455, rightPost:.765, puck:.037, mallet:.0505, post:.012});
+export const HZ = 120;
+export const WON_AT = 7;
+export const finished = state => state.score.some(score => score >= WON_AT);
+const substeps = 4;
+const h = 0.0020833333333333333;
+
+export function newMatch() {
+  return {tick:0, score:[0,0], puck:[.61,1.17,0,.55,0],
+    mallets:[[.61,.34],[.61,2.0]]};
+}
+
+export function createPhysics(m) {
+  const {add,sub,mul,div,clamp,dot,length,offset,move,negate} = m;
+  const {width,length:height,middleX,middleY,leftPost,rightPost,puck:r,mallet:mr,post} = TABLE;
+  const right = sub(width,r), bottom = sub(height,r);
+  const farGoal = add(height,r), nearGoal = negate(r);
+  const outerMallet = sub(width,mr), maxNorth = sub(middleY,mr), minSouth = add(middleY,mr);
+  const southLimit = sub(height,mr), malletOverlap = add(r,mr), postOverlap = add(r,post);
+  const slideDecay = m.friction(-.00075), spinDecay = m.friction(-.0021);
+  const stops = [[leftPost,0],[rightPost,0],[leftPost,height],[rightPost,height]];
+
+  function striker(pos, target, side) {
+    const x = clamp(target[0], mr, outerMallet);
+    const y = side === 0 ? clamp(target[1], mr, maxNorth) : clamp(target[1], minSouth, southLimit);
+    const dx = sub(x,pos[0]), dy = sub(y,pos[1]);
+    const distance = length(dx,dy);
+    if (distance === 0) return [pos[0],pos[1],0,0];
+    const speed = clamp(div(distance,h),0,6.4);
+    const vx = mul(div(dx,distance),speed), vy = mul(div(dy,distance),speed);
+    const [nextX,nextY] = move(pos[0],pos[1],vx,vy,h);
+    return [nextX,nextY,vx,vy];
+  }
+
+  function hit(puck, cx, cy, cvx, cvy, clearance, restitution) {
+    const dx = sub(puck[0],cx), dy = sub(puck[1],cy);
+    const distance = length(dx,dy);
+    if (distance >= clearance) return puck;
+    const vx = sub(puck[2],cvx), vy = sub(puck[3],cvy);
+    // Choose an outward normal even if a restored puck exactly overlaps a post.
+    const relativeSpeed = length(vx,vy);
+    const nx = distance > 0 ? div(dx,distance) : relativeSpeed > 0 ? div(negate(vx),relativeSpeed) : 1;
+    const ny = distance > 0 ? div(dy,distance) : relativeSpeed > 0 ? div(negate(vy),relativeSpeed) : 0;
+    const x = offset(cx,nx,clearance), y = offset(cy,ny,clearance);
+    const incoming = dot(vx,vy,nx,ny);
+    if (incoming >= 0) return [x,y,puck[2],puck[3],puck[4]];
+    const tx = negate(ny), ty = nx;
+    const normalImpulse = mul(negate(incoming),add(1,restitution));
+    const slip = sub(dot(vx,vy,tx,ty),mul(puck[4],r));
+    const frictionLimit = mul(normalImpulse,.10);
+    const slipImpulse = clamp(mul(slip,-.29),negate(frictionLimit),frictionLimit);
+    return [x,y,add(offset(puck[2],nx,normalImpulse),mul(tx,slipImpulse)),
+      add(offset(puck[3],ny,normalImpulse),mul(ty,slipImpulse)),
+      sub(puck[4],div(mul(slipImpulse,2),r))];
+  }
+
+  function rail(puck, nx, ny) {
+    const incoming = dot(puck[2],puck[3],nx,ny);
+    if (incoming >= 0) return;
+    const tx = negate(ny), ty = nx;
+    const impulse = mul(incoming,-1.88);
+    const limit = mul(impulse,.08);
+    const slip = sub(dot(puck[2],puck[3],tx,ty),mul(puck[4],r));
+    const tangential = clamp(mul(slip,-.25),negate(limit),limit);
+    puck[2] = add(offset(puck[2],nx,impulse),mul(tx,tangential));
+    puck[3] = add(offset(puck[3],ny,impulse),mul(ty,tangential));
+    puck[4] = sub(puck[4],div(mul(tangential,2),r));
+  }
+
+  function slide(puck, north, south) {
+    const [x,y] = move(puck[0],puck[1],puck[2],puck[3],h);
+    let next = [x,y,mul(puck[2],slideDecay),mul(puck[3],slideDecay),mul(puck[4],spinDecay)];
+    next = hit(next,...north,malletOverlap,.91);
+    next = hit(next,...south,malletOverlap,.91);
+    for (const [px,py] of stops) next = hit(next,px,py,0,0,postOverlap,.84);
+    if (next[0] < r) { next[0]=r; rail(next,1,0); }
+    if (next[0] > right) { next[0]=right; rail(next,-1,0); }
+    if (next[0] <= leftPost || next[0] >= rightPost) {
+      if (next[1] < r) { next[1]=r; rail(next,0,1); }
+      if (next[1] > bottom) { next[1]=bottom; rail(next,0,-1); }
+    }
+    const speed = length(next[2],next[3]);
+    if (speed > 16) {
+      const factor = div(16,speed);
+      next[2]=mul(next[2],factor);
+      next[3]=mul(next[3],factor);
+    }
+    next[4] = clamp(next[4],-400,400);
+    return next;
+  }
+
+  function step(state, targets) {
+    if (finished(state)) return state;
+    let {puck,mallets,score} = state;
+    for (let slice=0; slice<substeps; slice++) {
+      const north = striker(mallets[0],targets[0],0), south = striker(mallets[1],targets[1],1);
+      mallets = [north.slice(0,2),south.slice(0,2)];
+      puck = slide(puck,north,south);
+      if (puck[1] < nearGoal || puck[1] > farGoal) {
+        const northConceded = puck[1] < nearGoal;
+        score = northConceded ? [score[0],score[1]+1] : [score[0]+1,score[1]];
+        puck = [middleX,northConceded ? .38 : 1.96,0,northConceded ? .5 : -.5,0];
+        break;
+      }
+    }
+    return {tick:state.tick+1,score,puck,mallets};
+  }
+
+  function bot(state) {
+    const [x,y,vx,vy] = state.puck;
+    if (y < middleY && vy < 0) return [x,clamp(sub(y,.095),.13,.8)];
+    return [clamp(offset(x,vx,.17),.25,.97),.34];
+  }
+
+  return Object.freeze({step,bot});
+}

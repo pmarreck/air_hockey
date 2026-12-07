@@ -1,0 +1,7 @@
+/result
+/result-*
+/logs/
+/.local/
+
+# Local session handoffs
+HANDOFF*

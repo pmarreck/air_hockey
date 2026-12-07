@@ -1,0 +1,5 @@
+# PLAN
+- [ ] Pair two installed iPhones on shared Wi-Fi, verify host ICE candidates, play a full game, and observe behavior after the host backgrounds and returns. Repeat with the Internet disconnected and the signaling server reachable on the LAN. (blocker: Access to two physical iPhones and a phone-trusted LAN HTTPS origin, id: 01a24e7ec8437bb48150fbf2470750e3)
+- [ ] Tune puck drag, rail restitution and moving-mallet response against recordings from a physical table. (blocker: Access to comparable air hockey table measurements, id: 01a24e7ec8727dd69c9f881cc722d7a1)
+- [ ] When a fixed HTTPS origin is available, verify QR landing and Add to Home Screen from a fresh iPhone, then re-open the same invite from the installed app. (blocker: Fixed public HTTPS origin and iPhone, id: 01a24e7ec897797d9d40e701f0c3b106)
+- [ ] Try a Roc + Joy version of the fixed-step core and prove replay parity before moving browser adapters. Keep CoreMath output and the invite protocol stable. (blocker: Owner is considering the Roc + Joy pilot, id: 01a24e7ec8bb77ab8a01b30cb9e5fa78)

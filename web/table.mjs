@@ -1,0 +1,97 @@
+import {TABLE} from './physics.mjs';
+
+const W=430,H=780,left=31,top=31,width=368,height=718;
+const C={red:['#ff7961','#bf312d','#701d24'],blue:['#76d6ff','#237ac4','#123d66']};
+const xOf = x => left + x/TABLE.width*width;
+const yOf = y => top + y/TABLE.length*height;
+
+function circle(ctx,x,y,r) { ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); }
+function fill(ctx,x,y,w,h,r,color) {
+  ctx.fillStyle=color;
+  ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
+}
+function gradient(ctx,x,y,a,b,stops) {
+  const paint=ctx.createLinearGradient(x,y,a,b);
+  stops.forEach(([at,color])=>paint.addColorStop(at,color));
+  return paint;
+}
+
+function rink(ctx) {
+  fill(ctx,4,7,422,766,24,'#11161b');
+  fill(ctx,8,10,414,756,21,gradient(ctx,8,0,421,18,[[0,'#a9b0b2'],[.045,'#313b41'],[.51,'#626d72'],[.94,'#2c373d'],[1,'#b2b8b9']]));
+  fill(ctx,16,16,398,747,15,'#151e24');
+  fill(ctx,23,24,384,732,10,gradient(ctx,23,0,407,0,[[0,'#9ba4a4'],[.04,'#f5f6ee'],[.9,'#fffcf3'],[1,'#777f80']]));
+  const surface=gradient(ctx,30,30,399,748,[[0,'#dfe4e5'],[.22,'#f8faf6'],[.73,'#edf0ed'],[1,'#cfd7d8']]);
+  fill(ctx,left,top,width,height,3,surface);
+  ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();
+  ctx.fillStyle='#435e6640';
+  for(let y=35;y<749;y+=7)for(let x=35;x<399;x+=7)ctx.fillRect(x+(y%2?0:1),y,.9,.9);
+  ctx.strokeStyle='#3d739c';ctx.lineWidth=2;
+  ctx.strokeRect(43,44,344,692);
+  ctx.beginPath();ctx.moveTo(left,390);ctx.lineTo(399,390);ctx.stroke();
+  circle(ctx,215,390,56);
+  ctx.fillStyle='#eaf0f2b0';ctx.fill();
+  ctx.lineWidth=3;ctx.stroke();
+  circle(ctx,215,390,4);ctx.fillStyle='#39678c';ctx.fill();
+  for(const [y,tint,start,end] of [[top,'#b6433b',0,Math.PI],[749,'#236aa0',Math.PI,2*Math.PI]]){
+    ctx.beginPath();ctx.arc(215,y,86,start,end);ctx.strokeStyle=tint;ctx.lineWidth=3;ctx.stroke();
+    ctx.beginPath();ctx.arc(215,y,47,start,end);ctx.lineWidth=1;ctx.stroke();
+  }
+  ctx.restore();
+  for(const y of [19,744]){
+    const goal=gradient(ctx,0,y,0,y+17,[[0,'#4d545a'],[.25,'#121820'],[.7,'#050810'],[1,'#3b4850']]);
+    fill(ctx,xOf(TABLE.leftPost),y,xOf(TABLE.rightPost)-xOf(TABLE.leftPost),17,4,goal);
+    for(const x of [xOf(TABLE.leftPost),xOf(TABLE.rightPost)]) {
+      circle(ctx,x,y+8,3.1);ctx.fillStyle='#bcc3c8';ctx.fill();
+    }
+  }
+  for(const y of [63,236,544,716])for(const x of [20,410]){
+    circle(ctx,x,y,2.5);ctx.fillStyle='#79868d';ctx.fill();
+    ctx.beginPath();ctx.moveTo(x-1,y+1);ctx.lineTo(x+1,y-1);ctx.strokeStyle='#20292f';ctx.lineWidth=.8;ctx.stroke();
+  }
+}
+
+function disc(ctx,x,y,r,colors,mallet) {
+  ctx.save();
+  ctx.shadowColor='#10202b80';ctx.shadowBlur=5;ctx.shadowOffsetY=4;
+  let g=ctx.createRadialGradient(x-r*.31,y-r*.39,r*.07,x,y,r);
+  g.addColorStop(0,colors[0]);g.addColorStop(.66,colors[1]);g.addColorStop(1,colors[2]);
+  circle(ctx,x,y,r);ctx.fillStyle=g;ctx.fill();
+  ctx.restore();
+  circle(ctx,x,y,r*.77);
+  ctx.lineWidth=1.35;ctx.strokeStyle=mallet?'#ffffff70':'#ffffff55';ctx.stroke();
+  if (mallet) {
+    g=ctx.createRadialGradient(x-3,y-5,0,x,y,r*.48);
+    g.addColorStop(0,colors[0]);g.addColorStop(1,colors[2]);
+    circle(ctx,x,y,r*.48);ctx.fillStyle=g;ctx.fill();
+    circle(ctx,x,y,r*.38);ctx.stroke();
+  }
+}
+
+export function table(canvas) {
+  canvas.width=W*2;canvas.height=H*2;
+  const ctx=canvas.getContext('2d'), back=document.createElement('canvas');
+  back.width=canvas.width;back.height=canvas.height;
+  const bg=back.getContext('2d');
+  bg.scale(2,2);rink(bg);
+  ctx.scale(2,2);
+  function render(state,side) {
+    ctx.clearRect(0,0,W,H);
+    ctx.save();
+    if (side===0) {ctx.translate(W,H);ctx.rotate(Math.PI);}
+    ctx.drawImage(back,0,0,W,H);
+    for (const [i,p] of state.mallets.entries()) disc(ctx,xOf(p[0]),yOf(p[1]),15.5,i===0?C.red:C.blue,true);
+    disc(ctx,xOf(state.puck[0]),yOf(state.puck[1]),11.2,['#464a50','#292e34','#10161c'],false);
+    ctx.restore();
+  }
+  function target(clientX,clientY,side) {
+    const rect=canvas.getBoundingClientRect();
+    const scale=Math.min(rect.width/W,rect.height/H);
+    let x=(clientX-rect.left-(rect.width-W*scale)/2)/scale;
+    let y=(clientY-rect.top-(rect.height-H*scale)/2)/scale;
+    if (side===0) {x=W-x;y=H-y;}
+    const boundary = (n,max) => Math.max(0,Math.min(n,max));
+    return [boundary((x-left)/width*TABLE.width,TABLE.width),boundary((y-top)/height*TABLE.length,TABLE.length)];
+  }
+  return {render,target};
+}

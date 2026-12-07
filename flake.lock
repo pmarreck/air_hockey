@@ -1,0 +1,141 @@
+{
+  "nodes": {
+    "core-math": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796063837,
+        "narHash": "sha256-E5aNeIy3zis13JXYdGG+0vsoVwNYLWIs1CAfkZJacdo=",
+        "ref": "refs/heads/master",
+        "rev": "4531625f19bbc37c122cb3a6d3084c00db98a70a",
+        "shallow": true,
+        "type": "git",
+        "url": "https://gitlab.inria.fr/core-math/core-math.git"
+      },
+      "original": {
+        "rev": "4531625f19bbc37c122cb3a6d3084c00db98a70a",
+        "shallow": true,
+        "type": "git",
+        "url": "https://gitlab.inria.fr/core-math/core-math.git"
+      }
+    },
+    "core-math-wasm": {
+      "inputs": {
+        "core-math": "core-math",
+        "nixpkgs": "nixpkgs",
+        "profiling": "profiling"
+      },
+      "locked": {
+        "lastModified": 1796583119,
+        "narHash": "sha256-61jBWqLa4n660ayMGV9FB61jajJMwn9DWyrn0kY0QqA=",
+        "owner": "pmarreck",
+        "repo": "core_math_wasm",
+        "rev": "dfb11d68c11defdad9183449e8976258266c0513",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pmarreck",
+        "repo": "core_math_wasm",
+        "rev": "dfb11d68c11defdad9183449e8976258266c0513",
+        "type": "github"
+      }
+    },
+    "dotfiles": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1791990986,
+        "narHash": "sha256-GbBwcXyveAqPi8EtFqqOwj1UJ2xT1ZgMUbPMZ36rTWU=",
+        "owner": "pmarreck",
+        "repo": "dotfiles",
+        "rev": "20184a1fba9cc3fba49fa0ab6ff94431d1842ecc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pmarreck",
+        "repo": "dotfiles",
+        "rev": "20184a1fba9cc3fba49fa0ab6ff94431d1842ecc",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1795761588,
+        "narHash": "sha256-lyvlcjA/bJySrgwKiEoIYFNkDJM6aOck6/9gGRm9He4=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "78cc855faf4382e44b781c23bf9f456b924ef0e2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "78cc855faf4382e44b781c23bf9f456b924ef0e2",
+        "type": "github"
+      }
+    },
+    "nixpkgs_2": {
+      "locked": {
+        "lastModified": 1795761588,
+        "narHash": "sha256-lyvlcjA/bJySrgwKiEoIYFNkDJM6aOck6/9gGRm9He4=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "78cc855faf4382e44b781c23bf9f456b924ef0e2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "78cc855faf4382e44b781c23bf9f456b924ef0e2",
+        "type": "github"
+      }
+    },
+    "printable-binary": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1791825923,
+        "narHash": "sha256-oYMEwcN0+S4DeAAySJNB3SiDITCiKmQWzO2HOGGvZLM=",
+        "owner": "pmarreck",
+        "repo": "printable_binary",
+        "rev": "cdefa95e4590fa016967e0e6ccb3b96c19c44c7e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pmarreck",
+        "repo": "printable_binary",
+        "rev": "cdefa95e4590fa016967e0e6ccb3b96c19c44c7e",
+        "type": "github"
+      }
+    },
+    "profiling": {
+      "inputs": {
+        "dotfiles": "dotfiles",
+        "nixpkgs": [
+          "core-math-wasm",
+          "nixpkgs"
+        ],
+        "printable-binary": "printable-binary"
+      },
+      "locked": {
+        "lastModified": 1792778527,
+        "narHash": "sha256-zHBkJgHHAMaOrGk/+5loac7kH4YuJ/cd5o8Uzzhss/w=",
+        "owner": "pmarreck",
+        "repo": "performance_profiling",
+        "rev": "ecf713b81a74a51f76719bf9debc44fe23a0b331",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pmarreck",
+        "repo": "performance_profiling",
+        "rev": "ecf713b81a74a51f76719bf9debc44fe23a0b331",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "core-math-wasm": "core-math-wasm",
+        "nixpkgs": "nixpkgs_2"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
