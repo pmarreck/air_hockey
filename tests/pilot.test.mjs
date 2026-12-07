@@ -34,6 +34,23 @@ test('moving mallets strike at plausible speed and remain on their own side',()=
   assert.ok(s.mallets[0][1]<=TABLE.middleY-TABLE.mallet&&s.mallets[1][1]>=TABLE.middleY+TABLE.mallet);
 });
 
+test('a slowly moving mallet hits with its actual speed, whatever the contact timing',()=>{
+  // Regression: the striker finished each tick's move in its first substep, so
+  // a gentle block hit at several times the hand's speed when contact fell in
+  // that substep, and as if stationary otherwise.
+  const rebounds=[];
+  for (let i=0;i<16;i++) {
+    let s={...newMatch(),puck:[.61,1.6+i*.025/16,0,3,0]}, t=0;
+    while (s.puck[3]>0&&t<120) {
+      t++;
+      s=physics.step(s,[idle[0],[.61,idle[1][1]-.3*t/120]]);
+    }
+    rebounds.push(Math.hypot(s.puck[2],s.puck[3]));
+  }
+  // A 3 m/s puck meeting a mallet advancing at 0.3 m/s with restitution 0.91 leaves at about 3.3 m/s.
+  assert.ok(rebounds.every(speed=>speed>3.1&&speed<3.5),rebounds.map(v=>v.toFixed(2)).join(' '));
+});
+
 test('the practice opponent clears a resting puck from anywhere on its half',()=>{
   // Regression: the opponent only chased a puck moving toward its own goal,
   // so a puck that came to rest on its half stayed there for good.

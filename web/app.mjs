@@ -12,7 +12,7 @@ const show=(id,visible)=>{$(id).hidden=!visible;};
 const status=text=>{$('status').textContent=text;};
 const notice=text=>{$('lobby-note').textContent=text;};
 let installEvent, pair, match, pointer=null, mode='practice', side=1, ready=true;
-let state=newMatch(), input=state.mallets[1], displayed=state, drawnAt=0, source=state;
+let state=newMatch(), input=state.mallets[1], paced=input, displayed=state, drawnAt=0, source=state;
 let physics;
 let last=performance.now(), debt=0;
 const helps='Drag on your half to move your mallet.';
@@ -37,7 +37,7 @@ function showLobby(title, text, flags=[]) {
 function reset(role) {
   pair?.close(); pair=null; match=null; pointer=null; state=newMatch();
   displayed=state; source=state; drawnAt=0; debt=0;
-  mode=role; side=role==='guest'?0:1; input=state.mallets[side];
+  mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
   delete $('status').dataset.route;
   labels();
@@ -196,14 +196,20 @@ function frame(now) {
   if (mode==='guest') match?.aim(input);
   else if (ready) {
     debt+=elapsed;
-    while (debt>=duration) {
+    // Touch input updates once per display frame, often every second tick.
+    // Spread the frame's move across its ticks so the mallet keeps an even
+    // speed instead of jumping on the first tick and standing still after.
+    const ticks=Math.floor(debt/duration), from=paced;
+    for (let n=1; n<=ticks; n++) {
+      const aim=n===ticks?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
       if (mode==='practice') {
         const prior=state.score;
-        state=physics.step(state,[physics.bot(state),input]);
+        state=physics.step(state,[physics.bot(state),aim]);
         if(prior!==state.score)labels();
-      } else match.step(input);
-      debt-=duration;
+      } else match.step(aim);
     }
+    if (ticks) paced=input;
+    debt-=ticks*duration;
   }
   const t=mode==='guest'?Math.max(0,Math.min(1,(now-drawnAt)/32)):1;
   displayed=t===1?state:{puck:state.puck.map((x,i)=>lerp(source.puck[i],x,t)),

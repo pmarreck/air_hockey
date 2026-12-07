@@ -22,13 +22,18 @@ export function createPhysics(m) {
   const slideDecay = m.friction(-.00075), spinDecay = m.friction(-.0021);
   const stops = [[leftPost,0],[rightPost,0],[leftPost,height],[rightPost,height]];
 
-  function striker(pos, target, side) {
+  // Time left in the tick at each substep. A mallet spreads a tick's move
+  // evenly across it, so it meets the puck at the speed it actually moved.
+  // Finishing the move in the first substep would hit at several times that.
+  const remaining = Array.from({length:substeps}, (_,slice) => mul(h,substeps-slice));
+
+  function striker(pos, target, side, slice) {
     const x = clamp(target[0], mr, outerMallet);
     const y = side === 0 ? clamp(target[1], mr, maxNorth) : clamp(target[1], minSouth, southLimit);
     const dx = sub(x,pos[0]), dy = sub(y,pos[1]);
     const distance = length(dx,dy);
     if (distance === 0) return [pos[0],pos[1],0,0];
-    const speed = clamp(div(distance,h),0,6.4);
+    const speed = clamp(div(distance,remaining[slice]),0,6.4);
     const vx = mul(div(dx,distance),speed), vy = mul(div(dy,distance),speed);
     const [nextX,nextY] = move(pos[0],pos[1],vx,vy,h);
     return [nextX,nextY,vx,vy];
@@ -95,7 +100,7 @@ export function createPhysics(m) {
     if (finished(state)) return state;
     let {puck,mallets,score} = state;
     for (let slice=0; slice<substeps; slice++) {
-      const north = striker(mallets[0],targets[0],0), south = striker(mallets[1],targets[1],1);
+      const north = striker(mallets[0],targets[0],0,slice), south = striker(mallets[1],targets[1],1,slice);
       mallets = [north.slice(0,2),south.slice(0,2)];
       puck = slide(puck,north,south);
       if (puck[1] < nearGoal || puck[1] > farGoal) {
