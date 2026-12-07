@@ -146,8 +146,10 @@ test('the packaged server serves the site with its content types, and no pairing
   assert.equal((await req('/api/rooms',{method:'POST',body:'{}'})).status,404);
   const manifest=await (await req('/app.webmanifest')).json();
   assert.equal(manifest.display,'standalone');
-  for (const [url,size] of [...manifest.icons.map(icon=>[icon.src,Number(icon.sizes.split('x')[0])]),['/icons/apple-touch-icon.png',180]]) {
-    const png=new DataView(await (await req(url)).arrayBuffer());
+  // Icon paths are relative to the manifest, so the site works under any path.
+  const icon=src=>new URL(src,base+'/app.webmanifest').href;
+  for (const [url,size] of [...manifest.icons.map(entry=>[icon(entry.src),Number(entry.sizes.split('x')[0])]),[icon('icons/apple-touch-icon.png'),180]]) {
+    const png=new DataView(await (await fetch(url)).arrayBuffer());
     assert.deepEqual([png.getUint32(16),png.getUint32(20)],[size,size]);
   }
 });

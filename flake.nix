@@ -191,6 +191,7 @@
           node ${./tests}/layout.mjs
           node ${./tests}/update.mjs
           node ${./tests}/camera.mjs
+          node ${./tests}/subpath.mjs
           exec unshare --user --map-root-user --net node ${./tests}/networks.mjs
         '';
       };

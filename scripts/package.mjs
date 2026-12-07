@@ -66,8 +66,9 @@ for (const [name,size] of [['apple-touch-icon',180],['192',192],['512',512],['ma
   await writeFile(join(out,'icons',name+'.png'),icon(size));
 }
 // Every file of the site, so the offline copy cannot miss one: the page
-// itself as `/`, and all the others except the worker, which the browser
-// keeps on its own.
+// itself as `./`, and all the others except the worker, which the browser
+// keeps on its own. Paths are relative to the worker, so the site works at
+// a domain's root or under a path.
 async function files(directory,prefix='') {
   const found=[];
   for (const entry of await readdir(directory,{withFileTypes:true})) {
@@ -77,9 +78,9 @@ async function files(directory,prefix='') {
   }
   return found;
 }
-const assets=['/',...(await files(out)).filter(file=>file!=='index.html'&&file!=='service-worker.js').sort().map(file=>'/'+file)];
+const assets=['./',...(await files(out)).filter(file=>file!=='index.html'&&file!=='service-worker.js').sort()];
 const worker=join(out,'service-worker.js'), workerBytes=await readFile(worker);
-const inventory=await Promise.all(assets.map(file=>readFile(join(out,file==='/'?'index.html':file.slice(1))).then(sha)));
+const inventory=await Promise.all(assets.map(file=>readFile(join(out,file==='./'?'index.html':file)).then(sha)));
 const version=sha(JSON.stringify([sha(workerBytes),inventory])).slice(0,20);
 await writeFile(worker,'const CACHE = '+JSON.stringify('air-hockey-'+version)+';\nconst ASSETS = '+
   JSON.stringify(assets)+';\n'+workerBytes);

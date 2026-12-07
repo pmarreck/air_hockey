@@ -328,7 +328,7 @@ try {
   ui.ready();
   document.documentElement.dataset.ready='true';
   document.documentElement.dataset.build=build.revision;
-  navigator.serviceWorker?.register('/service-worker.js',{updateViaCache:'none'}).then(watchForUpdates)
+  navigator.serviceWorker?.register('service-worker.js',{updateViaCache:'none'}).then(watchForUpdates)
     .catch(error=>{console.warn('Offline setup failed',error);});
 } catch (error) {
   ui.failed(error.message);

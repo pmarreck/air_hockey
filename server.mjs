@@ -21,16 +21,18 @@ function send(res,status,body,type) {
   res.end(body);
 }
 
-export async function makeServer({root=fileURLToPath(new URL('./web/',import.meta.url)), tls}={}) {
+// `base` is the path the site is served under, such as '/air_hockey/' for a
+// GitHub Pages project site; the default serves it at the root.
+export async function makeServer({root=fileURLToPath(new URL('./web/',import.meta.url)), tls, base='/'}={}) {
   const files = new Map();
   for (const entry of await readdir(root,{recursive:true})) {
     const pathname = join(root,entry), type = media[extname(entry)];
-    if (type && (await stat(pathname)).isFile()) files.set('/'+entry,{pathname,type});
+    if (type && (await stat(pathname)).isFile()) files.set(base+entry,{pathname,type});
   }
   const handle = async (req,res) => {
     try {
       const url = new URL(req.url,'http://local');
-      const file = url.origin === 'http://local' && files.get(url.pathname==='/'?'/index.html':url.pathname);
+      const file = url.origin === 'http://local' && files.get(url.pathname===base?base+'index.html':url.pathname);
       if (!file || !['HEAD','GET'].includes(req.method)) return send(res,404,'File not found','text/plain; charset=utf-8');
       return send(res,200,req.method === 'HEAD' ? null : await readFile(file.pathname),file.type);
     } catch {
