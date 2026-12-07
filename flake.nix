@@ -211,6 +211,11 @@
         touch "$out"
       '';
     });
-    checks = each (system: { site = self.packages.${system}.default; });
+    # The browser checks need Chromium and network namespaces outside the
+    # sandbox; ./test runs them with `nix run .#browser-check`.
+    checks = each (system: { site = self.packages.${system}.default; }
+      // nixpkgs.lib.optionalAttrs (self.packages.${system} ? serve-tailnet-check) {
+        serve-tailnet = self.packages.${system}.serve-tailnet-check;
+      });
   };
 }

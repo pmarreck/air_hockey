@@ -1,0 +1,6 @@
+# Nix checks built for a commit before it is pushed: the site build, which
+# runs every Node test, and the tailnet helper's checks. The Chromium checks
+# need network namespaces outside the Nix sandbox; ./test runs them locally
+# and GitHub Actions runs ./test for every push.
+checks.x86_64-linux.site
+checks.x86_64-linux.serve-tailnet
