@@ -1,0 +1,64 @@
+# Roc + Joy port
+
+Owner decision, 2026-12-07: port the game to Roc + Joy, compiled to
+WebAssembly, using core_math_wasm for the simulation's math. Start with the
+pure step and the replay fixture, then the lockstep core
+([lockstep.md](lockstep.md)), then the user interface.
+
+## Toolchain
+
+- Roc 0.1.0 (tag `0.1.0`, commit `ee835686`), the release binary pinned by
+  hash in `flake.nix` as `.#roc`.
+- Zig 0.17.1 from the pinned nixpkgs builds the platform host object.
+- Joy 0.35.0 pins exactly Roc 0.1.0. Its platform URL is
+  `https://github.com/niclas-ahden/joy/releases/download/0.35.0/FtRCTy7CSPSdS2vLzGJPwYfcGurQfoaADXPNT8aJBBCr.tar.zst`
+  and it uses joy-html 0.18.0.
+
+## Findings that shape the design
+
+- **Hosted functions are always effectful.** Roc 0.1.0 rejects a pure hosted
+  declaration: "Every function the host provides is effectful." A pure
+  function cannot call CoreMath through the platform.
+- **Joy's entry points are pure.** `init`, `update`, `view` and
+  `subscriptions` return effects as data, and Joy's custom effects answer
+  asynchronously with a message. Neither can call CoreMath during a step.
+- **A small custom wasm platform can call CoreMath directly.** The Zig host
+  implements each hosted math function by forwarding to an import named like
+  CoreMath's export (`core_math.cr_hypot`). JavaScript instantiates CoreMath
+  first and passes its exports as that import module, so a Roc call reaches
+  CoreMath wasm-to-wasm, without JavaScript in between. A spike returned the
+  same bits as calling `cr_hypot` directly, including subnormal inputs.
+- **A hosted function the host never mentions becomes a trap.** Roc compiles
+  the call to `unreachable` instead of an import, so the host must define or
+  reference every hosted symbol.
+- **Basic arithmetic needs no call.** CoreMath's Worth `fadd`, `fsub`, `fmul`
+  and `fdiv` execute WebAssembly's IEEE-754 binary64 instructions, which are
+  the instructions compiled Roc emits for `+ - * /`. CoreMath exports no
+  separate scalar add to call. The correctly rounded functions whose results
+  differ between libraries (`hypot`, `exp`) come from CoreMath. The replay
+  fixture checks the combination on the actual trace.
+
+## Architecture
+
+- **Core (Roc, custom platform):** the physics step, the practice opponent and
+  later the lockstep core. Functions that reach CoreMath are effectful (`!`).
+  The core crosses the boundary through hosted reads and writes of a fixed
+  array of binary64 values, which avoids depending on Roc's record and list
+  layouts in the host ABI.
+- **Interface (Roc, Joy):** lobby, scores, status and settings, driven by
+  messages from the JavaScript game loop through Joy subscriptions and
+  effects. Joy itself stays unmodified.
+- **JavaScript:** Canvas drawing, pointer capture, the frame loop, WebRTC,
+  pairing, the service worker, and loading CoreMath and the core module.
+  These stay at their current boundaries until the Roc core matches the
+  replay trace.
+
+## Order of work
+
+1. The Roc physics step and opponent on the custom platform, matching the
+   JavaScript reference and `tests/replay-v1.json` bit for bit, in Node and in
+   Chromium.
+2. Ship the Roc step in the app with the JavaScript step kept as the test
+   oracle; the compatibility ID covers the core module's bytes.
+3. The lockstep core in Roc, with the tests listed in the lockstep design.
+4. The Joy interface.

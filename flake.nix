@@ -9,7 +9,32 @@
     packages = each (system: let
       pkgs = nixpkgs.legacyPackages.${system};
       math = core-math-wasm.lib.mkBatch { inherit system; preset = "3d-essentials"; };
+      # The Roc 0.1.0 release binary (tag 0.1.0, commit ee835686), pinned by hash.
+      rocRelease = {
+        x86_64-linux = { asset = "linux_x86_64"; hash = "sha256-QPPkP3YtvxhZcgFzmm9kW63NBe2/nqNTgFxUU6kzbP0="; };
+        aarch64-linux = { asset = "linux_arm64"; hash = "sha256-Y1w4oBKP3HfP5PIl7NLiE+JPBP5l48y6/qXKIOBB0B8="; };
+        aarch64-darwin = { asset = "macos_apple_silicon"; hash = "sha256-YUPtfrK1vrrvpsS0j5fe3g6XZE1P3gdrYlgHbL7PxQQ="; };
+      }.${system};
+      roc = pkgs.stdenvNoCC.mkDerivation {
+        pname = "roc";
+        version = "0.1.0";
+        src = pkgs.fetchurl {
+          url = "https://github.com/roc-lang/roc/releases/download/0.1.0/roc-${rocRelease.asset}-0.1.0.tar.gz";
+          inherit (rocRelease) hash;
+        };
+        sourceRoot = ".";
+        dontConfigure = true;
+        dontBuild = true;
+        dontFixup = true;
+        installPhase = ''
+          runHook preInstall
+          install -Dm755 "$(find . -name roc -type f | head -n 1)" "$out/bin/roc"
+          runHook postInstall
+        '';
+        meta.mainProgram = "roc";
+      };
     in {
+      inherit roc;
       default = pkgs.stdenvNoCC.mkDerivation {
         pname = "air-hockey";
         version = "0.1.0";
