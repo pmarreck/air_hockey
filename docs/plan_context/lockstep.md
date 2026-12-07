@@ -165,11 +165,23 @@ Each part can be replaced separately, including by a Roc implementation:
 - `web/lockstep.mjs` is the transport and clock glue. The host measures six
   round trips over the control channel before the match, picks `D` from
   their 95th percentile, and sends `start`; each peer starts its timeline
-  when it sends or receives `start`. `D` stays fixed for the match.
-  Adjusting `D` mid-match, as designed above, is still open.
-- Time sync is symmetric and hold-only: a peer more than one tick ahead of
-  the other's estimated tick holds one tick per 250 ms. Neither peer doubles
-  a tick, and there is no snap after a long gap. A peer that stops pumping
+  when it sends or receives `start`. Packets echo send times, so round-trip
+  samples continue during play. Every 250 ms the host recomputes the
+  recommended `D`; once it has differed from the current value for 2
+  seconds, the host announces `delay D from tick K` with `K` the current
+  tick plus the old `D` plus 12, and both peers switch when their timelines
+  reach `K`. The session applies a change with the schedule rule above, and
+  the peers need not switch at the same tick for correctness.
+- Time sync is symmetric and hold-only, with an NTP-style estimate. Each
+  input packet gives a lead sample: this peer's fractional timeline tick at
+  arrival minus the tick the packet was sent at. The smallest sample of the
+  last second, minus the fastest one-way time of the last five seconds,
+  estimates how far this timeline runs ahead of the other. A peer more than
+  one tick ahead holds one tick per 250 ms and shifts its stored samples by
+  the held tick. An earlier estimate, the newest packet's tick plus the
+  median one-way time, swung by about three ticks under 60 ms of jitter, so
+  both peers kept holding and play ran 2% slow. Neither peer doubles a tick,
+  and there is no snap after a long gap. A peer that stops pumping
   (a backgrounded phone) leaves the other stalled one tick past the window;
   when it resumes, it advances at most `W + 1` ticks at once and the two
   converge within a few ticks.
@@ -182,8 +194,11 @@ Each part can be replaced separately, including by a Roc implementation:
   reported in flight does not trigger a second repair.
 - Tests: `tests/lockstep.test.mjs` (two cores over a seeded lossy,
   duplicating, reordering network against a straight replay; prediction
-  equals the later confirmed state; stall and recovery; corruption detected
+  equals the later confirmed state; delay changes at different ticks on
+  each peer; stall and recovery; corruption detected
   and repaired; acknowledgment pruning), `tests/lockstep-link.test.mjs`
   (packet codec, latency percentile and delay, version refusal, two links on
-  a fake clock including repair and a paused peer) and the Chromium check
+  a fake clock including repair, a paused peer, delay changes as latency
+  rises and falls, heavy jitter without slowdown and a late-starting guest
+  catching up) and the Chromium check
   (two tabs over WebRTC with injected delay, jitter and 10 % input loss).

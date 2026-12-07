@@ -80,6 +80,12 @@ Lockstep :: [].{
 		{ ..session, local: filled.append(input), last_local: input }
 	}
 
+	## Change the input delay for samples from now on. The peers need not agree:
+	## every input names its tick. A shorter delay drops samples that would
+	## land on scheduled ticks; a longer one repeats the last input.
+	set_delay : Session, U64 -> Session
+	set_delay = |session, delay| { ..session, delay }
+
 	## Take in the other peer's packet: its acknowledgment, the inputs that
 	## extend the contiguous remote log, and its latest checksum.
 	receive : Session, Packet -> Session
@@ -321,6 +327,14 @@ expect {
 	scheduled = Lockstep.schedule(s, 5, { x: 1.0, y: 2.0 })
 	# Ticks 1..3 are prefilled; tick 8 is the sample, 4..7 repeat the last input.
 	scheduled.local.len() == 8 and local_end(scheduled) == 8
+}
+expect {
+	s = Lockstep.new(1, 3, 4, 36)
+	longer = Lockstep.schedule(Lockstep.set_delay(Lockstep.schedule(s, 1, { x: 1.0, y: 1.0 }), 6), 2, { x: 2.0, y: 2.0 })
+	shorter = Lockstep.schedule(Lockstep.set_delay(longer, 2), 3, { x: 3.0, y: 3.0 })
+	# Tick 4 is the first sample; 5..7 repeat it and tick 8 is the second. With
+	# delay 2 the third sample would land on tick 5, which is already scheduled.
+	local_end(longer) == 8 and longer.local.get(6) == Ok({ x: 1.0, y: 1.0 }) and local_end(shorter) == 8 and shorter.last_local == { x: 2.0, y: 2.0 }
 }
 expect {
 	s = Lockstep.new(1, 3, 4, 36)

@@ -42,14 +42,16 @@ function touches(side, seed, still = false) {
 
 // Runs both peers. `network(tick)` returns {loss, duplicate, latency()} or null
 // for a cut link. Returns each side's checksums, status counts and samples.
-function play({ticks, network, seed = 1, still = [false, false], after}) {
+function play({ticks, network, seed = 1, still = [false, false], after, delayAt = () => SETTINGS.delay}) {
   const peers = [0, 1].map(side => createCore(coreModule, coreMathModule).startSession({side, ...SETTINGS}));
   const sample = [touches(0, seed * 2 + 1, still[0]), touches(1, seed * 2 + 2, still[1])];
   const samples = [[], []], checks = [new Map(), new Map()], statuses = [{}, {}], shown = [[], []];
   const random = generator(seed * 7 + 3);
   let queue = [];
+  const delays = [SETTINGS.delay, SETTINGS.delay];
   for (let tick = 1; tick <= ticks; tick++) {
     for (const side of [0, 1]) {
+      if (delayAt(side, tick) !== delays[side]) peers[side].setDelay(delays[side] = delayAt(side, tick));
       const input = sample[side]();
       samples[side][tick] = input;
       peers[side].schedule(tick, input);
@@ -74,13 +76,24 @@ function play({ticks, network, seed = 1, still = [false, false], after}) {
   return {peers, samples, checks, statuses, shown};
 }
 
-// The straight replay: each side's input for tick t is its starting position for
-// t <= delay and its touch sampled at timeline tick t - delay afterwards.
-function replayDigests(samples, ticks) {
+// The straight replay. Each side starts with its starting position for the
+// first `delay` ticks. A touch sampled at timeline tick n is its input for tick
+// n + delay(n), unless that tick is already scheduled, in which case the touch
+// is dropped; skipped ticks repeat the previous input.
+function replayDigests(samples, ticks, delayAt = () => SETTINGS.delay) {
   const start = newMatch().mallets.map(quantize), digests = new Map(), states = [];
+  const logs = [0, 1].map(side => {
+    const log = [null, ...Array(SETTINGS.delay).fill(start[side])];
+    for (let n = 1; n <= ticks; n++) {
+      const target = n + delayAt(side, n);
+      while (log.length < target) log.push(log.at(-1));
+      if (log.length === target) log.push(samples[side][n]);
+    }
+    return log;
+  });
   let state = newMatch();
   for (let tick = 1; tick <= ticks; tick++) {
-    const input = side => tick <= SETTINGS.delay ? start[side] : samples[side][tick - SETTINGS.delay];
+    const input = side => logs[side][tick];
     state = reference.step(state, [meters(input(0)), meters(input(1))]);
     states[tick] = state;
     if (tick % 60 === 0) digests.set(tick, digest(state));
@@ -109,6 +122,24 @@ test('peers on a lossy, jittery network confirm the same states as a straight re
     assert.equal(run.shown[side][ticks].desync, false);
     assert.equal(run.shown[side][ticks].status, 'live');
   }
+});
+
+test('the input delay can change mid-match, at different ticks on each peer', () => {
+  const ticks = 1200;
+  // Longer, then shorter than the start; the guest switches a few ticks late.
+  const delayAt = (side, tick) => tick < 300 + 5 * side ? 3 : tick < 700 + 5 * side ? 9 : 1;
+  const run = play({ticks, network: steady(4), delayAt});
+  const {digests} = replayDigests(run.samples, ticks, delayAt);
+  let compared = 0;
+  for (const [tick, expected] of digests) {
+    for (const side of [0, 1]) {
+      if (!run.checks[side].has(tick)) continue;
+      assert.equal(run.checks[side].get(tick), expected, `side ${side} tick ${tick}`);
+      compared++;
+    }
+  }
+  assert.ok(compared >= 30, `compared ${compared} checksums`);
+  for (const side of [0, 1]) assert.equal(run.shown[side][ticks].desync, false);
 });
 
 test('a correct guess predicts exactly the state that is later confirmed', () => {

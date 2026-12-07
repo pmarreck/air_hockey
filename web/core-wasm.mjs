@@ -130,6 +130,11 @@ export function createCore(coreModule, coreMathModule) {
           writeInputs(16 + 2 * snapshot.host.length, snapshot.guest);
           event(6);
         },
+        // The input delay for samples from now on.
+        setDelay(delay) {
+          io()[0] = delay;
+          event(7);
+        },
       });
     },
   });

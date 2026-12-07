@@ -96,9 +96,10 @@ offline cache finishes, then you can practice offline.
 - `web/lockstep.mjs` carries a session over two RTCDataChannels: binary
   input packets on an unreliable unordered channel, repeated until
   acknowledged, and JSON control messages (hello, latency pings, start,
-  repair, snapshot) on a reliable ordered one. The host sets the input
-  delay from the measured round trip, and a peer running ahead yields a
-  tick at a time.
+  repair, snapshot, delay changes) on a reliable ordered one. The host sets
+  the input delay from the measured round trip and adjusts it during the
+  match; a peer whose timeline runs ahead of the other's holds a tick at a
+  time.
 - `server.mjs` serves the PWA and holds short-lived offer/answer rooms.
   It serves the invite QR and keeps the host polling token out of the
   invite. No simulation runs on the server. The network pilot uses no

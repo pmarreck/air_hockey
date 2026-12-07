@@ -66,6 +66,7 @@ Session : Lockstep.Session
 #   3 frame: in 0 timeline tick; out 0..11 state, 12 status, 13 confirmed tick, 14 desync.
 #   4 outgoing: out a packet.
 #   5 snapshot: out a snapshot.  6 restore: in a snapshot.
+#   7 delay: in 0 the new input delay in ticks.
 # A packet is 0 ack, 1 first, 2 count, 3 check tick, 4 check digest, then
 # count x, y pairs. A snapshot is 0..11 state, 12 host first, 13 host count,
 # 14 guest first, 15 guest count, then the host's pairs and the guest's.
@@ -99,6 +100,7 @@ session_event! = |session, kind|
 			Lockstep.repaired(session)
 		}
 		6 => Lockstep.restore(session, read_snapshot!())
+		7 => Lockstep.set_delay(session, read_count!(0))
 		_ => session
 	}
 

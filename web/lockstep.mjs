@@ -9,6 +9,12 @@ import {dialect} from './protocol.mjs';
 export const TICK_MS = 1000 / 120;
 export const FREEZE = 4, WINDOW = 36;
 const PINGS = 6, HEADER = 9, MAX_INPUTS = 64;
+// The host changes the delay after its recommendation has differed this long,
+// effective this many ticks past the current delay, so it does not flutter.
+const SETTLE_MS = 2000, NOTICE_TICKS = 12, ESTIMATE_MS = 250;
+// How far back lead samples count. The fastest packet in this window gives
+// the lead estimate.
+const LEAD_MS = 1000;
 const X_LIMIT = 12200, Y_LIMIT = 23400;
 
 // Round-trip samples from the last five seconds.
@@ -25,7 +31,7 @@ export function latency(spanMs = 5000) {
     oneWay(fraction) {
       if (!samples.length) return 0;
       const sorted = samples.map(s => s.rtt).sort((a, b) => a - b);
-      return sorted[Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1)] / 2;
+      return sorted[Math.max(0, Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1))] / 2;
     },
   };
 }
@@ -72,8 +78,9 @@ const validSnapshot = s => s && Array.isArray(s.state?.puck) && s.state.puck.len
 export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted}) {
   const side = role === 'host' ? 1 : 0, rtt = latency();
   let session = null, delay = 0, tick = 0, debt = 0, last = 0, aimed = quantize(role === 'host' ? [.61, 2] : [.61, .34]);
-  let echo = 0, echoAt = 0, remoteTick = 0, sentAt = -Infinity, holdUntil = 0, pings = 0, shown = null;
+  let echo = 0, echoAt = 0, sentAt = -Infinity, holdUntil = 0, pings = 0, shown = null;
   let repairAsked = -Infinity, compatible = false;
+  let pending = null, differentSince = null, estimateAt = 0, lead = 0, leads = [];
 
   function start(chosen) {
     delay = chosen;
@@ -86,6 +93,7 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
   return {
     get started() { return session !== null; },
     get delay() { return delay; },
+    get pendingDelay() { return pending; },
     get tick() { return tick; },
     open() { sendControl({type: 'hello', version: dialect}); },
     aim(target) { aimed = quantize(target); },
@@ -111,6 +119,9 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
       } else if (message.type === 'start' && role === 'guest' && !session) {
         if (!whole(message.delay, 12) || message.delay < 1) return false;
         start(message.delay);
+      } else if (message.type === 'delay' && role === 'guest' && session) {
+        if (!whole(message.delay, 12) || message.delay < 1 || !whole(message.from, 2 ** 40)) return false;
+        pending = {delay: message.delay, from: message.from};
       } else if (message.type === 'repair' && role === 'host' && session) {
         sendControl({type: 'snapshot', snapshot: session.snapshot()});
       } else if (message.type === 'snapshot' && role === 'guest' && session) {
@@ -125,8 +136,13 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
       if (!packet) return false;
       const t = now();
       if (packet.echo > 0) rtt.add(t - packet.echo - packet.held, t);
-      echo = packet.sent; echoAt = t; remoteTick = packet.tick;
-      session?.receive(packet);
+      echo = packet.sent; echoAt = t;
+      if (session) {
+        // How far this timeline is past the tick the packet was sent at,
+        // including the packet's time in transit.
+        leads.push({at: t, ticks: tick + (debt + t - last) / TICK_MS - packet.tick});
+        session.receive(packet);
+      }
       return true;
     },
     // Advance the timeline by the ticks real time allows, schedule the local
@@ -139,9 +155,29 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
       debt += t - last; last = t;
       let due = Math.floor(debt / TICK_MS);
       debt -= due * TICK_MS;
-      // Ahead of the other peer by more than a tick: yield one tick per 250 ms.
-      const ahead = tick - (remoteTick + rtt.oneWay(.5) / TICK_MS) > 1;
-      if (due > 0 && ahead && t >= holdUntil) { holdUntil = t + 250; due--; }
+      if (t >= estimateAt) {
+        estimateAt = t + ESTIMATE_MS;
+        // As in NTP, the fastest packet measures the lead best: its transit is
+        // closest to the fastest one-way time, which is subtracted.
+        while (leads.length && leads[0].at < t - LEAD_MS) leads.shift();
+        lead = leads.length ? Math.min(...leads.map(l => l.ticks)) - rtt.oneWay(0) / TICK_MS : 0;
+        if (role === 'host' && !pending) {
+          const recommended = delayFor(rtt.oneWay(.95));
+          if (recommended === delay) differentSince = null;
+          else if (differentSince === null) differentSince = t;
+          else if (t - differentSince >= SETTLE_MS) {
+            pending = {delay: recommended, from: tick + delay + NOTICE_TICKS};
+            sendControl({type: 'delay', ...pending});
+            differentSince = null;
+          }
+        }
+      }
+      // More than a tick ahead of the other peer: hold one tick per 250 ms.
+      // A hold moves this timeline back a tick against every stored sample.
+      if (due > 0 && lead > 1 && t >= holdUntil) {
+        holdUntil = t + 250; due--; lead--;
+        for (const l of leads) l.ticks--;
+      }
       // Hold the timeline one tick past the prediction window, where the
       // session reports a stall.
       const room = shown ? Math.max(0, shown.confirmed + WINDOW + 1 - tick) : due;
@@ -150,6 +186,11 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
         const target = typeof aim === 'function' ? aim(n / due) : aim;
         if (target) aimed = quantize(target);
         tick++;
+        if (pending && tick >= pending.from) {
+          session.setDelay(pending.delay);
+          delay = pending.delay;
+          pending = null;
+        }
         session.schedule(tick, aimed);
       }
       const advanced = due > 0;

@@ -32,6 +32,7 @@ test('the delay covers the 95th-percentile one-way latency', () => {
   for (let i = 0; i < 100; i++) samples.add(i < 95 ? 10 : 200, 1000 + i);
   assert.equal(samples.oneWay(.95), 5);
   assert.equal(samples.oneWay(1), 100);
+  assert.equal(samples.oneWay(0), 5, 'the fastest sample');
   assert.equal(delayFor(5), 2);
   assert.equal(delayFor(0), 1);
   assert.equal(delayFor(1000), 12);
@@ -51,14 +52,18 @@ test('a link refuses another build and anything before a matching hello', () => 
   assert.equal(link.receiveControl({type: 'start', delay: 99}), false, 'an impossible delay');
   assert.equal(link.receiveControl({type: 'start', delay: 2}), true);
   assert.equal(link.started, true);
+  assert.equal(link.receiveControl({type: 'delay', delay: 0, from: 40}), false, 'a zero delay');
+  assert.equal(link.receiveControl({type: 'delay', delay: 4, from: 4.5}), false, 'a fractional tick');
+  assert.equal(link.receiveControl({type: 'delay', delay: 4, from: 40}), true);
+  assert.deepEqual(link.pendingDelay, {delay: 4, from: 40});
 });
 
 // Two links on a shared fake clock. Control messages arrive in order after
-// `controlMs`; input packets after a jittered delay, some of them lost.
-function match({inputMs = () => 4, loss = 0, seed = 3} = {}) {
-  let clock = 1000, s = seed;
+// `controlMs`; input packets after `inputMs`, some of them lost.
+function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3} = {}) {
+  let clock = 1000, s = seed, latencyOf = inputMs;
   const random = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
-  const sessions = {}, sent = {host: [], guest: []}, queue = [];
+  const sessions = {}, sent = {host: [], guest: []}, controls = {host: [], guest: []}, queue = [];
   const deliver = (at, to, kind, data) => queue.push({at, to, kind, data});
   const links = {};
   for (const role of ['host', 'guest']) {
@@ -66,10 +71,10 @@ function match({inputMs = () => 4, loss = 0, seed = 3} = {}) {
     const core = createCore(coreModule, coreMathModule);
     const capture = {...core, startSession: options => (sessions[role] = core.startSession(options))};
     links[role] = lockstepLink({role, core: capture, now: () => clock,
-      sendControl: m => deliver(clock + 3, other, 'control', JSON.parse(JSON.stringify(m))),
+      sendControl: m => { controls[role].push(m); deliver(clock + controlMs, other, 'control', JSON.parse(JSON.stringify(m))); },
       sendInput: b => {
         sent[role].push(decodePacket(b));
-        if (random() >= loss) deliver(clock + inputMs(random), other, 'input', b.slice(0));
+        if (random() >= loss) deliver(clock + latencyOf(random), other, 'input', b.slice(0));
       }});
   }
   const run = (ms, {pump = {host: true, guest: true}} = {}) => {
@@ -83,7 +88,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3} = {}) {
     }
   };
   links.host.open(); links.guest.open();
-  return {links, sessions, sent, run, get clock() { return clock; }};
+  return {links, sessions, sent, controls, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
 }
 
 const checks = packets => new Map(packets.filter(p => p.check[0] > 0).map(p => [p.check[0], p.check[1]]));
@@ -106,6 +111,58 @@ test('two links agree on a delay, stay in step and confirm the same checksums', 
   let compared = 0;
   for (const [tick, digest] of host) if (guest.has(tick)) { assert.equal(guest.get(tick), digest, `tick ${tick}`); compared++; }
   assert.ok(compared >= 8, `compared ${compared} checksums`);
+  // Jitter within one recommendation changes the delay at most once.
+  assert.ok(m.controls.host.filter(c => c.type === 'delay').length <= 1, JSON.stringify(m.controls.host));
+});
+
+test('the host raises the delay when latency grows and lowers it again when it recovers', () => {
+  const m = match();
+  m.run(3000);
+  const low = m.links.host.delay;
+  assert.ok(low <= 2, `starting delay ${low}`);
+  // 40 ms each way is 4.8 ticks, so the recommendation is 6.
+  m.setLatency(() => 40);
+  m.run(1500);
+  assert.equal(m.links.host.delay, low, 'no change before the recommendation settles');
+  m.run(2500);
+  assert.deepEqual([m.links.host.delay, m.links.guest.delay], [6, 6]);
+  // High samples leave the five-second window, then the change settles again.
+  m.setLatency(() => 4);
+  m.run(9000);
+  assert.deepEqual([m.links.host.delay, m.links.guest.delay], [low, low]);
+  assert.equal(m.controls.host.filter(c => c.type === 'delay').length, 2);
+  const [host, guest] = [checks(m.sent.host), checks(m.sent.guest)];
+  let compared = 0;
+  for (const [tick, digest] of host) if (guest.has(tick)) { assert.equal(guest.get(tick), digest, `tick ${tick}`); compared++; }
+  assert.ok(compared >= 20, `compared ${compared} checksums`);
+  assert.equal(m.links.host.pump().desync, false);
+});
+
+test('heavy jitter does not slow the match: only a peer that is really ahead holds a tick', () => {
+  // Regression: each peer judged its lead from the newest packet plus the median
+  // one-way time. With 60 ms of jitter that swings by about three ticks, so
+  // both peers kept holding ticks and the match ran about 2% slow.
+  const m = match({inputMs: random => 2 + random() * 60, seed: 9});
+  m.run(100);
+  const from = m.clock, startTick = m.links.host.tick;
+  m.run(10000);
+  const expected = (m.clock - from) / TICK_MS;
+  for (const role of ['host', 'guest']) {
+    const gained = m.links[role].tick - startTick;
+    assert.ok(gained >= expected - 4, `${role} advanced ${gained} of ${Math.round(expected)} ticks`);
+  }
+  assert.ok(Math.abs(m.links.host.tick - m.links.guest.tick) <= 3, `ticks ${m.links.host.tick}, ${m.links.guest.tick}`);
+});
+
+test('a peer that starts ahead holds ticks until the two are in step', () => {
+  // Slow control delivery: the guest hears `start` 60 ms, about seven ticks,
+  // after the host's timeline begins.
+  const m = match({controlMs: 60});
+  while (!m.links.guest.started) m.run(2);
+  m.run(20);
+  assert.ok(m.links.host.tick - m.links.guest.tick >= 5, `ticks ${m.links.host.tick}, ${m.links.guest.tick}`);
+  m.run(3000);
+  assert.ok(Math.abs(m.links.host.tick - m.links.guest.tick) <= 1, `ticks ${m.links.host.tick}, ${m.links.guest.tick}`);
 });
 
 test('a desync detected by the guest is repaired with the host snapshot over the control channel', () => {
