@@ -1,15 +1,7 @@
-const valid = value => /^[a-zA-Z0-9_-]{22}$/.test(value ?? '');
-
-
-async function rpc(path, {method='GET',body,host,signal}={}) {
-  const headers = {};
-  if (body) headers['Content-Type']='application/json';
-  if (host) headers.Authorization='Bearer '+host;
-  const response = await fetch('/api/rooms'+path,{method,headers,body:body&&JSON.stringify(body),signal,cache:'no-store'});
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? 'Pairing service unavailable');
-  return data;
-}
+// Pairing without a server. The host makes an offer and shows it as a code;
+// the guest answers it and shows its answer as a code; the host takes that
+// answer. web/codes.mjs packs each description into its code.
+import {decodeDescription, encodeDescription, midOf} from './codes.mjs';
 
 function gathered(peer,signal) {
   if (peer.iceGatheringState==='complete') return Promise.resolve();
@@ -34,6 +26,9 @@ function gathered(peer,signal) {
 // How long two peers may take to connect once both have the other's
 // description. On a shared network they connect within a second or two.
 export const CONNECT_MS = 15000;
+// How long a guest that has shown its reply waits for the host to take it
+// and connect: long enough to scan a code across a table.
+export const REPLY_MS = 120000;
 
 // Why a pair that did not connect failed, from its WebRTC statistics. Browsers
 // name their local addresses with mDNS names that only the same local network
@@ -96,35 +91,35 @@ export function newPair(role,onChannels,onStatus) {
     if (!signal.aborted) onStatus(peer.connectionState);
   });
   const close = () => {controller.abort(); channels.control?.close(); channels.inputs?.close(); peer.close();};
-  async function host(showInvite) {
+  // The host's offer, as a code for `showOffer`.
+  async function host(showOffer) {
     await peer.setLocalDescription(await peer.createOffer());
     await gathered(peer,signal);
-    const result = await rpc('',{method:'POST',body:peer.localDescription,signal});
-    showInvite({url:result.invite,qr:'/api/rooms/'+result.room+'/qr'});
-    const endpoint='/'+result.room+'/answer';
-    while (!signal.aborted) {
-      const answer=await rpc(endpoint,{host:result.host,signal});
-      if (answer) {
-        await peer.setRemoteDescription(answer);
-        return connected();
-      }
-      await new Promise(resolve => setTimeout(resolve,550));
-    }
+    if (!signal.aborted) showOffer(encodeDescription(peer.localDescription));
+  }
+  // The host takes the guest's reply code and connects. A code that cannot be
+  // read leaves the offer standing, so the host can scan again.
+  async function accept(code) {
+    const answer = decodeDescription(code,{expect:'answer',mid:midOf(peer.localDescription?.sdp ?? '')});
+    if (peer.signalingState!=='have-local-offer') throw new Error('This invite already has a reply. Host a new game to pair again.');
+    await peer.setRemoteDescription(answer);
+    return connected(CONNECT_MS);
   }
   // Waits for the peers to connect. If they cannot, closes this peer (leaving
   // `signal` alone, so the caller still reports the reason) and rejects.
-  async function connected() {
-    try { await connection(peer,signal,CONNECT_MS); }
+  async function connected(ms) {
+    try { await connection(peer,signal,ms); }
     catch (error) { if (!signal.aborted) peer.close(); throw error; }
   }
-  async function join(room) {
-    if (!valid(room)) throw new Error('Enter an invite link or room code');
-    const path='/'+room;
-    await peer.setRemoteDescription(await rpc(path+'/offer',{signal}));
+  // The guest answers the host's offer code, shows its reply as a code for
+  // `showReply`, and connects once the host takes it.
+  async function join(code, showReply) {
+    await peer.setRemoteDescription(decodeDescription(code,{expect:'offer'}));
     await peer.setLocalDescription(await peer.createAnswer());
     await gathered(peer,signal);
-    await rpc(path+'/answer',{method:'POST',body:peer.localDescription,signal});
-    return connected();
+    if (signal.aborted) return;
+    showReply(encodeDescription(peer.localDescription));
+    return connected(REPLY_MS);
   }
   async function connectionPath() {
     const states=await peer.getStats();
@@ -134,5 +129,5 @@ export function newPair(role,onChannels,onStatus) {
     if (!pair) return null;
     return [states.get(pair.localCandidateId)?.candidateType,states.get(pair.remoteCandidateId)?.candidateType];
   }
-  return {host,join,close,connectionPath,signal};
+  return {host,accept,join,close,connectionPath,signal};
 }

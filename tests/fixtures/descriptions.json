@@ -1,0 +1,10 @@
+{
+  "firefox-164-windows-offer": {
+    "type": "offer",
+    "sdp": "v=0\r\no=mozilla...THIS_IS_SDPARTA-99.0 3572856643239645956 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=sendrecv\r\na=fingerprint:sha-256 33:28:76:4A:E5:2C:47:9C:71:00:3F:08:95:33:73:16:5B:44:79:81:C0:14:62:3E:94:1A:99:F2:C9:40:06:0D\r\na=group:BUNDLE 0\r\na=ice-options:trickle\r\na=msid-semantic:WMS *\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=candidate:0 1 UDP 2122187007 c0a9a603-903c-4775-ab0c-f414906bff3b.local 52781 typ host\r\na=candidate:1 1 UDP 2122252543 eb71af09-8d45-4149-b453-987cdd7d86ba.local 52782 typ host\r\na=candidate:2 1 TCP 2105458943 c0a9a603-903c-4775-ab0c-f414906bff3b.local 9 typ host tcptype active\r\na=candidate:3 1 TCP 2105524479 eb71af09-8d45-4149-b453-987cdd7d86ba.local 9 typ host tcptype active\r\na=sendrecv\r\na=end-of-candidates\r\na=ice-pwd:7b1b48bbdfc22c66d9015ffcbeb7f6f8\r\na=ice-ufrag:bcc5b5c5\r\na=mid:0\r\na=setup:actpass\r\na=sctp-port:5000\r\na=max-message-size:1073741823\r\n"
+  },
+  "safari-ios-18-answer": {
+    "type": "answer",
+    "sdp": "v=0\r\no=- 2981932088542635236 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\na=msid-semantic: WMS\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=candidate:3799154387 1 udp 2113937151 edb8248d-8519-4649-be43-0337635cda9b.local 54304 typ host generation 0 network-cost 999\r\na=ice-ufrag:THs5\r\na=ice-pwd:C5uCHm/Z4UvSWpKdTcKtFVGa\r\na=ice-options:trickle\r\na=fingerprint:sha-256 3D:43:B3:58:C0:F9:B5:0C:0F:45:7F:15:04:89:86:7E:4A:0C:93:75:54:45:7C:5A:42:31:6A:E9:E2:5C:97:8A\r\na=setup:active\r\na=mid:0\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n"
+  }
+}

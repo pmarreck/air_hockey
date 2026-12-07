@@ -21,6 +21,12 @@ Events :: [].{
 		InstallOffer(Bool),
 		Closed,
 		Update(UpdateState),
+
+		## The guest's reply is ready: its link and the link's QR code image.
+		Replied(Str, Str),
+
+		## The camera read a QR code holding this text.
+		Scanned(Str),
 	]
 
 	## Where a check for a newer build stands. `Ready` means a new build has
@@ -65,6 +71,12 @@ Events :: [].{
 				update_state(state).map_ok(|known| Update(known))
 			}
 
+			15 => {
+				(url, after_url) = wire(rest.str())?
+				one_str(after_url).map_ok(|qr| Replied(url, qr))
+			}
+
+			16 => one_str(rest).map_ok(|text| Scanned(text))
 			_ => Err(UnknownEvent)
 		}
 	}

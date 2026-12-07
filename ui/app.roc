@@ -3,34 +3,24 @@ app [Model, Msg, init, subscriptions, update, view] {
 	pf: platform "https://github.com/niclas-ahden/joy/releases/download/0.35.0/FtRCTy7CSPSdS2vLzGJPwYfcGurQfoaADXPNT8aJBBCr.tar.zst",
 }
 
-## The game's interface on Joy: the mode, scores, status line and pairing
-## lobby. The JavaScript in web/app.mjs keeps the table, the frame loop,
-## touch input, WebRTC and pairing. It reports what happens as events on the
-## `air/events` subscription, and this app answers with the `air/play`,
-## `air/lobby`, `air/copy` and `air/install` effects. Every value crosses as
-## Wire bytes; web/ui.mjs has the JavaScript side.
+## The game's interface on Joy: the mode, scores, status line, controls and
+## pairing lobby. The JavaScript in web/app.mjs keeps the table, the frame
+## loop, touch input, WebRTC, pairing codes and the camera. It reports what
+## happens as events on the `air/events` subscription (see Events), and this
+## app answers with effects such as `air/play`, `air/accept` and `air/scan`.
+## Every value crosses as Wire bytes; web/ui.mjs has the JavaScript side.
 
-import html.Html exposing [button, dialog, div, element, footer, h1, img, input, label, nav, p, span, text]
-import html.Attribute exposing [alt, aria, attribute, autocapitalize, autocomplete, class, data, disabled, for_, height, hidden, id, on, on_click, on_input, placeholder, role, src, type, value, width]
+import html.Html exposing [button, div, element, footer, nav, span, text]
+import html.Attribute exposing [aria, class, data, disabled, hidden, id, on_click, role, type]
 import pf.Effect
 import pf.Sub
 import pf.Wire
 import Events
 import Invite
+import Lobby
+import Opponent
 
 Mode : [Practice, Hosting, Guest]
-
-## How hard the practice opponent plays, easiest first, in the order of
-## LEVEL_NAMES in web/opponent.mjs.
-Level : [Easy, Medium, Hard, Pro]
-
-levels : List((Level, Str))
-levels = [(Easy, "Easy"), (Medium, "Medium"), (Hard, "Hard"), (Pro, "Pro")]
-
-## What the lobby shows besides its title and note.
-Part : [Qr, InviteField, Copy, Connect, InstallInvite, InstallNote]
-
-Lobby : { open : Bool, title : Str, note : Str, parts : List(Part) }
 
 Model : {
 	mode : Mode,
@@ -38,12 +28,22 @@ Model : {
 	blue : U64,
 	status : Str,
 	route : Str,
-	lobby : Lobby,
+	lobby : Lobby.State,
+
+	## The code link this device shows: the host's invite or the guest's reply.
 	invite : Str,
 	qr : Str,
+
+	## What the player pasted or scanned: an invite for a guest, a reply for
+	## the host.
+	pasted : Str,
+	scanning : Bool,
 	standalone : Bool,
-	origin : Str,
-	room : Str,
+
+	## An invite or a reply the page was opened with.
+	opened_offer : Str,
+	opened_reply : Str,
+	opened_link : Str,
 	loaded : Bool,
 	failed : Bool,
 	can_prompt : Bool,
@@ -57,22 +57,23 @@ Model : {
 	## The build this page runs, such as r29-39e22c.
 	build : Str,
 	update : Events.UpdateState,
-	level : Level,
+	level : Opponent.Level,
 }
 
 Msg : [
 	MenuClicked,
 	UpdateClicked,
-	LevelChosen(Level),
+	LevelChosen(Opponent.Level),
 	ReloadClicked,
 	PracticeClicked,
 	HostClicked,
 	JoinClicked,
 	InstallClicked,
 	ConnectClicked,
+	ScanClicked,
 	CopyClicked,
 	Copied(List(U8)),
-	InviteTyped(Str),
+	CodeTyped(Str),
 	LobbyClosed,
 	Event(List(U8)),
 ]
@@ -81,12 +82,13 @@ helps : Str
 helps = "Drag on your half to move your paddle."
 
 ## Flags are five lines: "1" when running as an installed app, the page's
-## origin, its URL, which may carry an invite, the build's revision, and the
-## practice opponent's level as saved on this device.
+## origin, its URL, which may carry an invite or a reply, the build's
+## revision, and the practice opponent's level as saved on this device.
 init : Str -> (Model, List(Effect(Msg)))
 init = |flags| {
 	lines = flags.split_on("\n")
 	standalone = lines.first() == Ok("1")
+	link = lines.get(2) ?? ""
 	(
 		{
 			mode: Practice,
@@ -94,12 +96,15 @@ init = |flags| {
 			blue: 0,
 			status: "Loading the table…",
 			route: "",
-			lobby: { open: Bool.False, title: "Pair a game", note: "", parts: [] },
+			lobby: Lobby.closed,
 			invite: "",
 			qr: "",
+			pasted: "",
+			scanning: Bool.False,
 			standalone,
-			origin: lines.get(1) ?? "",
-			room: Invite.room(lines.get(2) ?? "") ?? "",
+			opened_offer: Invite.offer(link) ?? "",
+			opened_reply: Invite.reply(link) ?? "",
+			opened_link: link,
 			loaded: Bool.False,
 			failed: Bool.False,
 			can_prompt: Bool.False,
@@ -107,12 +112,7 @@ init = |flags| {
 			connected: Bool.False,
 			menu_open: Bool.False,
 			build: lines.get(3) ?? "",
-			level: match lines.get(4) ?? "" {
-				"easy" => Easy
-				"hard" => Hard
-				"pro" => Pro
-				_ => Medium
-			},
+			level: Opponent.saved(lines.get(4) ?? ""),
 			update: Idle,
 		},
 		[],
@@ -126,20 +126,21 @@ update = |model, msg|
 		UpdateClicked => ({ ..menu_closed(model), update: Checking }, [check_update])
 		ReloadClicked => (model, [reload])
 		PracticeClicked => practice(menu_closed(model))
-		LevelChosen(level) => ({ ..menu_closed(model), level }, [choose_level(level)])
+		LevelChosen(level) => ({ ..menu_closed(model), level }, [Opponent.choose(level)])
 		HostClicked => start(menu_closed(model), Hosting, "")
-		JoinClicked => (prepare_join(menu_closed(model), ""), [show_lobby(Bool.True)])
+		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [show_lobby(Bool.True)])
 		InstallClicked => install(menu_closed(model))
-		ConnectClicked =>
-			match Invite.room(model.invite) {
-				Ok(room) => start(model, Guest, room)
-				Err(_) => (with_note(model, "Enter a valid invite link or room code."), [])
+		ConnectClicked => submit(model, model.pasted)
+		ScanClicked =>
+			if model.scanning {
+				({ ..model, scanning: Bool.False }, [scan(Bool.False)])
+			} else {
+				({ ..with_note(model, "Point the camera at the code."), scanning: Bool.True }, [scan(Bool.True)])
 			}
 
 		CopyClicked => (model, [copy(model.invite)])
-		Copied(reply) => (if (copied(reply)) with_note(model, "Invite copied.") else model, [])
-
-		InviteTyped(invite) => ({ ..model, invite }, [])
+		Copied(reply) => (if (copied(reply)) with_note(model, "Copied.") else model, [])
+		CodeTyped(pasted) => ({ ..model, pasted }, [])
 		LobbyClosed => lobby_closed(model)
 		Event(bytes) =>
 			match Events.decode(bytes) {
@@ -148,17 +149,35 @@ update = |model, msg|
 			}
 	}
 
+## A pasted or scanned code: the host takes a guest's reply, and anyone else
+## joins the invite.
+submit : Model, Str -> (Model, List(Effect(Msg)))
+submit = |model, pasted|
+	if model.mode == Hosting {
+		match Invite.reply(pasted) {
+			Ok(code) => ({ ..with_note(model, "Connecting…"), pasted }, [accept(code)])
+			Err(_) => ({ ..with_note(model, "Scan or paste the reply the joining player shows."), pasted }, [])
+		}
+	} else {
+		match Invite.offer(pasted) {
+			Ok(code) => start({ ..model, pasted }, Guest, code)
+			Err(_) => ({ ..with_note(model, "Scan or paste the invite the hosting player shows."), pasted }, [])
+		}
+	}
+
 apply : Model, Events.Event -> (Model, List(Effect(Msg)))
 apply = |model, event|
 	match event {
 		Ready => {
 			loaded = { ..model, loaded: Bool.True, status: helps }
-			if model.room == "" {
-				(loaded, [])
-			} else if model.standalone {
-				start(loaded, Guest, model.room)
+			if model.opened_offer != "" and model.standalone {
+				start(loaded, Guest, model.opened_offer)
+			} else if model.opened_offer != "" {
+				({ ..loaded, lobby: Lobby.invited, pasted: model.opened_link, invite: model.opened_link }, [show_lobby(Bool.True)])
+			} else if model.opened_reply != "" {
+				({ ..loaded, lobby: Lobby.reply_landing, invite: model.opened_link }, [show_lobby(Bool.True)])
 			} else {
-				(prepare_join(loaded, model.room), [show_lobby(Bool.True)])
+				(loaded, [])
 			}
 		}
 
@@ -175,18 +194,20 @@ apply = |model, event|
 
 		Invited(url, qr) =>
 			if model.mode == Hosting and !model.connected {
-				lobby = {
-					open: Bool.True,
-					title: "Invite a player",
-					note: "Have the other player scan this code on the same Wi-Fi.",
-					parts: [Qr, InviteField, Copy],
-				}
-				({ ..model, invite: url, qr, lobby, status: "Waiting for the other player…" }, [show_lobby(Bool.True)])
+				({ ..model, invite: url, qr, pasted: "", lobby: Lobby.invite_ready, status: "Waiting for the other player…" }, [show_lobby(Bool.True)])
 			} else {
 				(model, [])
 			}
 
-		Started => ({ ..model, connected: Bool.True, status: "Connected · ${helps}", lobby: { ..model.lobby, open: Bool.False } }, [show_lobby(Bool.False)])
+		Replied(url, qr) =>
+			if model.mode == Guest and !model.connected {
+				({ ..model, invite: url, qr, lobby: Lobby.reply_ready, status: "Waiting for the host to take your reply…" }, [show_lobby(Bool.True)])
+			} else {
+				(model, [])
+			}
+
+		Scanned(code) => submit({ ..model, scanning: Bool.False }, code)
+		Started => ({ ..model, connected: Bool.True, scanning: Bool.False, status: "Connected · ${helps}", lobby: { ..model.lobby, open: Bool.False } }, [show_lobby(Bool.False)])
 		Route(local, remote) =>
 			if model.connected {
 				routed = { ..model, route: "${local}/${remote}" }
@@ -200,10 +221,10 @@ apply = |model, event|
 			}
 
 		Waiting(waiting) => ({ ..model, status: if (waiting) "Waiting for the other player…" else "Connected · ${helps}" }, [])
-		Problem(message) => ({ ..with_note(model, message), status: message }, [])
+		Problem(message) => ({ ..with_note(model, message), status: message, scanning: Bool.False }, [])
 		Status(message) => ({ ..model, status: message }, [])
 		Connection(state) => {
-			message = "Connection ${state}. Check shared Wi-Fi or make a new invite."
+			message = "Connection ${state}. Check shared Wi-Fi or pair again."
 			next = { ..model, status: message, connected: model.connected and state != "failed" }
 			(if (model.lobby.open) with_note(next, message) else next, [])
 		}
@@ -230,7 +251,7 @@ apply = |model, event|
 		}
 	}
 
-## Whether the `air/copy` effect answered that the invite reached the clipboard.
+## Whether the `air/copy` effect answered that the text reached the clipboard.
 copied : List(U8) -> Bool
 copied = |reply|
 	match Effect.reply(reply) {
@@ -240,36 +261,17 @@ copied = |reply|
 
 ## A new mode starts from a fresh match.
 reset : Model, Mode -> Model
-reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False }
+reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False }
 
 practice : Model -> (Model, List(Effect(Msg)))
 practice = |model| ({ ..reset(model, Practice), status: helps, lobby: { ..model.lobby, open: Bool.False } }, [play(Practice, ""), show_lobby(Bool.False)])
 
-## Host, or join `room` as the guest.
+## Host, or join the invite `code` as the guest.
 start : Model, Mode, Str -> (Model, List(Effect(Msg)))
-start = |model, mode, room| {
+start = |model, mode, code| {
 	hosting = mode == Hosting
-	lobby = {
-		open: Bool.True,
-		title: if (hosting) "Host a game" else "Joining the game",
-		note: "Connecting over shared Wi-Fi…",
-		parts: [],
-	}
-	({ ..reset(model, mode), lobby, status: if (hosting) "Opening a table…" else "Joining the table…" }, [play(mode, room), show_lobby(Bool.True)])
-}
-
-## The join form, filled in when the page was opened from an invite.
-prepare_join : Model, Str -> Model
-prepare_join = |model, room| {
-	invited = room != ""
-	extra = if (invited and !model.standalone) [Copy, InstallInvite] else []
-	lobby = {
-		open: Bool.True,
-		title: if (invited) "You’re invited" else "Join a game",
-		note: if (invited) "Join now, or install Air Hockey and keep this invite." else "Paste the invite from the player hosting the game.",
-		parts: [InviteField, Connect].concat(extra),
-	}
-	{ ..model, lobby, invite: if (invited) "${model.origin}/?join=${room}" else "" }
+	lobby = if (hosting) Lobby.hosting else Lobby.joining
+	({ ..reset(model, mode), lobby, status: if (hosting) "Opening a table…" else "Joining the table…" }, [play(mode, code), show_lobby(Bool.True)])
 }
 
 install : Model -> (Model, List(Effect(Msg)))
@@ -279,13 +281,7 @@ install = |model|
 	} else if model.lobby.open {
 		({ ..model, lobby: { ..model.lobby, parts: model.lobby.parts.append(InstallNote) } }, [])
 	} else {
-		lobby = {
-			open: Bool.True,
-			title: "Install Air Hockey",
-			note: "Add the game to your Home Screen for offline practice.",
-			parts: [InstallNote],
-		}
-		({ ..model, lobby }, [show_lobby(Bool.True)])
+		({ ..model, lobby: Lobby.install_help }, [show_lobby(Bool.True)])
 	}
 
 ## The person closed the lobby: the close button, Escape (the dialog's
@@ -293,14 +289,21 @@ install = |model|
 ## The dialog's `close` event itself runs later, as its own task, and
 ## something may reopen the dialog before then, so this app never waits for
 ## it. Closing the lobby while still connecting abandons the connection for
-## practice. A close this app asked for changes nothing.
+## practice, and closing it stops the camera. A close this app asked for
+## changes nothing.
 lobby_closed : Model -> (Model, List(Effect(Msg)))
 lobby_closed = |model| {
 	if !model.lobby.open {
 		return (model, [])
 	}
-	closed = { ..model, lobby: { ..model.lobby, open: Bool.False } }
-	if (!model.connected and model.mode != Practice) practice(closed) else (closed, [])
+	closed = { ..model, lobby: { ..model.lobby, open: Bool.False }, scanning: Bool.False }
+	stop = if (model.scanning) [scan(Bool.False)] else []
+	if !model.connected and model.mode != Practice {
+		(practiced, effects) = practice(closed)
+		(practiced, stop.concat(effects))
+	} else {
+		(closed, stop)
+	}
 }
 
 ## Choosing a control closes the menu it was in.
@@ -311,37 +314,32 @@ with_note : Model, Str -> Model
 with_note = |model, note| { ..model, lobby: { ..model.lobby, note } }
 
 play : Mode, Str -> Effect(Msg)
-play = |mode, room| {
+play = |mode, code| {
 	role : U8
 	role = match mode {
 		Practice => 0
 		Hosting => 1
 		Guest => 2
 	}
-	Effect.send("air/play", Wire.writer({}).u8(role).str(room).done())
+	Effect.send("air/play", Wire.writer({}).u8(role).str(code).done())
 }
+
+## The host takes the guest's reply `code`.
+accept : Str -> Effect(Msg)
+accept = |code| Effect.send("air/accept", Wire.writer({}).str(code).done())
+
+## Start or stop reading QR codes with the camera.
+scan : Bool -> Effect(Msg)
+scan = |on| Effect.send("air/scan", Wire.writer({}).bool(on).done())
 
 show_lobby : Bool -> Effect(Msg)
 show_lobby = |open| Effect.send("air/lobby", Wire.writer({}).bool(open).done())
 
 copy : Str -> Effect(Msg)
-copy = |invite| Effect.call("air/copy", Wire.writer({}).str(invite).done(), |reply| Copied(reply))
+copy = |content| Effect.call("air/copy", Wire.writer({}).str(content).done(), |reply| Copied(reply))
 
 prompt_install : Effect(Msg)
 prompt_install = Effect.send("air/install", [])
-
-## The opponent's level, by its position in `levels`.
-choose_level : Level -> Effect(Msg)
-choose_level = |level| {
-	number : U8
-	number = match level {
-		Easy => 0
-		Medium => 1
-		Hard => 2
-		Pro => 3
-	}
-	Effect.send("air/level", Wire.writer({}).u8(number).done())
-}
 
 check_update : Effect(Msg)
 check_update = Effect.send("air/check-update", [])
@@ -358,7 +356,6 @@ subscriptions = |_| [Sub.listen("air/events", [], |bytes| Event(bytes))]
 ## the match controls behind a menu button.
 view : Model -> Html(Msg)
 view = |model| {
-	shows = |part| model.lobby.parts.contains(part)
 	idle = !model.loaded or model.failed
 	(red_label, blue_label) =
 		match model.mode {
@@ -373,8 +370,6 @@ view = |model| {
 			Guest => "Guest"
 		}
 	status_attributes = [id("status"), role("status")].concat(if (model.route == "") [] else [data("route", model.route)])
-	qr_attributes = [id("qr"), width(212), height(212), alt("Scan to open this match invite"), hidden(!shows(Qr))]
-		.concat(if (model.qr == "") [] else [src(model.qr)])
 	red = div([class("player red")], [span([id("red-label")], [text(red_label)]), element("output", [id("red-score")], [text(model.red.to_str())])])
 	blue = div([class("player blue")], [span([id("blue-label")], [text(blue_label)]), element("output", [id("blue-score")], [text(model.blue.to_str())])])
 	# Each player sees their own end of the table at the bottom: the guest's
@@ -400,7 +395,7 @@ view = |model| {
 							div(
 								[class("levels"), role("group"), aria("label", "Opponent level"), hidden(model.mode != Practice)],
 								[span([class("levels-title")], [text("Opponent")])].concat(
-									levels.map(
+									Opponent.levels.map(
 										|(level, name)|
 											button(
 												[id("level-${name}"), type("button"), aria("pressed", if (level == model.level) "true" else "false"), on_click(LevelChosen(level))],
@@ -427,42 +422,27 @@ view = |model| {
 				],
 			),
 			footer([], [span([class("indicator"), aria("hidden", "true")], []), span(status_attributes, [text(model.status)])]),
-			dialog(
-				[id("lobby"), on("cancel", LobbyClosed)],
-				[
-					button([class("close"), type("button"), aria("label", "Close pairing"), on_click(LobbyClosed)], [text("×")]),
-					h1([id("lobby-title")], [text(model.lobby.title)]),
-					p([id("lobby-note")], [text(model.lobby.note)]),
-					img(qr_attributes),
-					label([id("invite-label"), for_("invite"), hidden(!shows(InviteField))], [text("Invite link or room code")]),
-					input([
-						id("invite"),
-						type("url"),
-						placeholder("Paste an invite"),
-						autocomplete("off"),
-						autocapitalize("off"),
-						attribute("spellcheck", "false"),
-						value(model.invite),
-						on_input(|typed| InviteTyped(typed)),
-						hidden(!shows(InviteField)),
-					]),
-					div(
-						[class("lobby-actions")],
-						[
-							button([id("copy"), type("button"), hidden(!shows(Copy)), on_click(CopyClicked)], [text("Copy invite")]),
-							button([id("connect"), type("button"), hidden(!shows(Connect)), on_click(ConnectClicked)], [text(if (model.standalone) "Join match" else "Join in browser")]),
-							button([id("install-invite"), type("button"), hidden(!shows(InstallInvite)), on_click(InstallClicked)], [text("Install app")]),
-						],
-					),
-					p(
-						[id("install-note"), hidden(!shows(InstallNote))],
-						[text("On iPhone, open this page in Safari and choose Share → Add to Home Screen. Then open Air Hockey and paste this invite under Join if it opens in Safari again.")],
-					),
-				],
-			),
+			lobby_view(model),
 		],
 	)
 }
+
+## The pairing lobby, drawn by Lobby.view with this app's messages.
+lobby_view : Model -> Html(Msg)
+lobby_view = |model|
+	Lobby.view(
+		{
+			state: model.lobby,
+			hosting: model.mode == Hosting,
+			guest: model.mode == Guest,
+			invite: model.invite,
+			qr: model.qr,
+			pasted: model.pasted,
+			scanning: model.scanning,
+			submit: if (model.mode == Hosting) "Connect" else if (model.lobby == Lobby.invited) "Join in browser" else "Join",
+		},
+		{ closed: LobbyClosed, scan: ScanClicked, copy: CopyClicked, connect: ConnectClicked, install: InstallClicked, typed: |text| CodeTyped(text) },
+	)
 
 ## The update control: it checks for a newer build, and once one has
 ## installed it reloads into it.
@@ -484,11 +464,22 @@ event = |bytes| Event(bytes)
 effect_ids : List(Effect(Msg)) -> List(Str)
 effect_ids = |effects| effects.map(|effect| Effect.identity(effect).id)
 
-room_code : Str
-room_code = "abcdefghijklmnopqrstuv"
+first_args : List(Effect(Msg)) -> List(U8)
+first_args = |effects| effects.first().map_ok(|e| Effect.identity(e).args) ?? []
+
+## A real reply code, from an iPhone; it reads as an invite too, for the
+## tests' purposes, since its kind is in its bytes, not its characters.
+sample : Str
+sample = "AQMEVEhzNRhDNXVDSG0vWjRVdlNXcEtkVGNLdEZWR2E9Q7NYwPm1DA9FfxUEiYZ-SgyTdVRFfFpCMWrp4lyXigEC7bgkjYUZRkm-QwM3Y1zam9Qg"
 
 ready : List(U8)
 ready = Wire.writer({}).u8(1).done()
+
+hosting_with_invite : Model
+hosting_with_invite = {
+	hosting = update(update(fresh("0\no\nu"), event(ready)).0, HostClicked).0
+	update(hosting, event(Wire.writer({}).u8(4).str("https://t.example/#o=${sample}").str("data:image/svg+xml,x").done())).0
+}
 
 expect {
 	(model, effects) = update(fresh("0\nhttps://t.example\nhttps://t.example/"), event(ready))
@@ -496,16 +487,23 @@ expect {
 }
 
 expect {
-	# Opened by an installed app from an invite: join at once.
-	(model, effects) = update(fresh("1\nhttps://t.example\nhttps://t.example/?join=${room_code}"), event(ready))
-	play_args = effects.first().map_ok(|e| Effect.identity(e).args) ?? []
-	model.mode == Guest and model.status == "Joining the table…" and effect_ids(effects) == ["air/play", "air/lobby"] and play_args == Wire.writer({}).u8(2).str(room_code).done()
+	# Opened by an installed app from an invite link: join at once.
+	(model, effects) = update(fresh("1\nhttps://t.example\nhttps://t.example/#o=${sample}"), event(ready))
+	model.mode == Guest and model.status == "Joining the table…" and effect_ids(effects) == ["air/play", "air/lobby"] and first_args(effects) == Wire.writer({}).u8(2).str(sample).done()
 }
 
 expect {
-	# Opened in a browser from an invite: offer joining or installing first.
-	(model, _) = update(fresh("0\nhttps://t.example\nhttps://t.example/?join=${room_code}"), event(ready))
-	model.mode == Practice and model.lobby.open and model.invite == "https://t.example/?join=${room_code}" and model.lobby.parts == [InviteField, Connect, Copy, InstallInvite]
+	# Opened in a browser from an invite link: offer joining or installing first.
+	link = "https://t.example/#o=${sample}"
+	(model, _) = update(fresh("0\nhttps://t.example\n${link}"), event(ready))
+	(joining, effects) = update(model, ConnectClicked)
+	model.mode == Practice and model.lobby == Lobby.invited and model.pasted == link and model.invite == link and joining.mode == Guest and first_args(effects) == Wire.writer({}).u8(2).str(sample).done()
+}
+
+expect {
+	# A reply link opened on its own shows the reply to copy.
+	(model, _) = update(fresh("0\nhttps://t.example\nhttps://t.example/#a=${sample}"), event(ready))
+	model.lobby == Lobby.reply_landing and model.invite == "https://t.example/#a=${sample}" and model.mode == Practice
 }
 
 expect {
@@ -525,9 +523,36 @@ expect {
 }
 
 expect {
-	(hosting, _) = update(update(fresh("0\no\nu"), event(ready)).0, HostClicked)
-	(invited, _) = update(hosting, event(Wire.writer({}).u8(4).str("https://t.example/?join=${room_code}").str("/api/rooms/x/qr").done()))
-	invited.lobby.parts == [Qr, InviteField, Copy] and invited.qr == "/api/rooms/x/qr" and invited.status == "Waiting for the other player…"
+	# The host's invite is ready; a pasted reply is taken, anything else is not.
+	(rejected, none) = update(update(hosting_with_invite, CodeTyped("not a reply")).0, ConnectClicked)
+	(taking, effects) = update(update(hosting_with_invite, CodeTyped("https://t.example/#a=${sample}")).0, ConnectClicked)
+	hosting_with_invite.lobby == Lobby.invite_ready and hosting_with_invite.qr == "data:image/svg+xml,x" and hosting_with_invite.status == "Waiting for the other player…" and rejected.lobby.note == "Scan or paste the reply the joining player shows." and none.len() == 0 and effect_ids(effects) == ["air/accept"] and first_args(effects) == Wire.writer({}).str(sample).done() and taking.mode == Hosting
+}
+
+expect {
+	# The camera reads the reply for the host, and an invite for a guest.
+	(scanning, on) = update(hosting_with_invite, ScanClicked)
+	(scanned, effects) = update(scanning, event(Wire.writer({}).u8(16).str(sample).done()))
+	(form, _) = update(update(fresh("0\no\nu"), event(ready)).0, JoinClicked)
+	(joined, joining) = update(form, event(Wire.writer({}).u8(16).str("https://t.example/#o=${sample}").done()))
+	scanning.scanning and first_args(on) == Wire.writer({}).bool(Bool.True).done() and !scanned.scanning and effect_ids(effects) == ["air/accept"] and joined.mode == Guest and effect_ids(joining) == ["air/play", "air/lobby"]
+}
+
+expect {
+	# A camera problem stops scanning; closing the lobby stops the camera.
+	(scanning, _) = update(hosting_with_invite, ScanClicked)
+	(problem, _) = update(scanning, event(Wire.writer({}).u8(8).str("Camera access was declined.").done()))
+	(closed, effects) = update(scanning, LobbyClosed)
+	!problem.scanning and problem.lobby.note == "Camera access was declined." and !closed.scanning and effect_ids(effects) == ["air/scan", "air/play", "air/lobby"]
+}
+
+expect {
+	# The guest's reply is ready to show the host.
+	(form, _) = update(update(fresh("0\no\nu"), event(ready)).0, JoinClicked)
+	(joining, _) = update(update(form, CodeTyped(sample)).0, ConnectClicked)
+	(replied, _) = update(joining, event(Wire.writer({}).u8(15).str("https://t.example/#a=${sample}").str("data:image/svg+xml,y").done()))
+	(rejected, _) = update(update(form, CodeTyped("nonsense")).0, ConnectClicked)
+	joining.lobby == Lobby.joining and replied.lobby == Lobby.reply_ready and replied.invite == "https://t.example/#a=${sample}" and rejected.lobby.note == "Scan or paste the invite the hosting player shows." and rejected.mode == Practice
 }
 
 expect {
@@ -536,13 +561,6 @@ expect {
 	(won, _) = update(guest, event(Wire.writer({}).u8(3).u64(7).u64(3).bool(Bool.True).done()))
 	(lost, _) = update({ ..guest, mode: Hosting }, event(Wire.writer({}).u8(3).u64(7).u64(3).bool(Bool.True).done()))
 	won.status == "You won." and lost.status == "The other player won." and won.red == 7
-}
-
-expect {
-	(form, _) = update(update(fresh("0\no\nu"), event(ready)).0, JoinClicked)
-	(rejected, none) = update(update(form, InviteTyped("not an invite")).0, ConnectClicked)
-	(joining, effects) = update(update(form, InviteTyped("https://t.example/?join=${room_code}")).0, ConnectClicked)
-	rejected.lobby.note == "Enter a valid invite link or room code." and none.len() == 0 and joining.mode == Guest and effect_ids(effects) == ["air/play", "air/lobby"]
 }
 
 expect {
@@ -597,6 +615,5 @@ expect {
 	# The saved level comes in the flags; choosing another one sends it on.
 	model = update(fresh("0\no\nu\nr1-abcdef\nhard"), event(ready)).0
 	(chosen, effects) = update(model, LevelChosen(Easy))
-	level_args = effects.first().map_ok(|e| Effect.identity(e).args) ?? []
-	model.level == Hard and chosen.level == Easy and effect_ids(effects) == ["air/level"] and level_args == Wire.writer({}).u8(0).done() and fresh("0\no\nu\nr\nunknown").level == Medium
+	model.level == Hard and chosen.level == Easy and effect_ids(effects) == ["air/level"] and first_args(effects) == Wire.writer({}).u8(0).done() and fresh("0\no\nu\nr\nunknown").level == Medium
 }

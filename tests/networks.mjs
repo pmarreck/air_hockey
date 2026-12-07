@@ -3,10 +3,12 @@
 // the way two devices would. Browsers name their local addresses with mDNS
 // names, so a direct connection depends on each device resolving the other's
 // name on a shared network:
-// - on one shared network, the guest joins and the match runs in lockstep;
-// - on two networks that share only the server, neither device can find the
-//   other, and both must say so within the pairing deadline instead of
-//   waiting forever.
+// - on one shared network, the players pair by exchanging codes, even when
+//   the host takes the guest's reply long after it is shown, and the match
+//   runs in lockstep;
+// - on two networks that share only the server that serves the site, neither
+//   device can find the other, and the host says so within the connection
+//   deadline instead of waiting forever.
 // Run as root of its own user and network namespace:
 //   unshare --user --map-root-user --net node tests/networks.mjs
 import assert from 'node:assert/strict';
@@ -89,8 +91,10 @@ const RECORD=`
 
 const status="document.getElementById('status').textContent";
 
-// A host on `hostNet` invites a guest on `guestNet`, who opens the invite and connects.
-async function invite(hostNet,guestNet) {
+// A host on `hostNet` invites a guest on `guestNet`, who opens the invite and
+// shows a reply; the host takes the reply `delay` milliseconds later, as long
+// as scanning it across a table might take.
+async function invite(hostNet,guestNet,delay=0) {
   const devices=[await device(hostNet),await device(guestNet)];
   const [host,guest]=[await devices[0].page(RECORD),await devices[1].page(RECORD)];
   await host.navigate(origin);
@@ -101,6 +105,9 @@ async function invite(hostNet,guestNet) {
   await guest.navigate(link);
   await guest.wait("document.documentElement?.dataset.ready && document.getElementById('lobby')?.open",'invite landing');
   await guest.evaluate("document.getElementById('connect').click()");
+  const reply=await until(()=>guest.evaluate("document.getElementById('lobby-title').textContent==='Show your reply' && document.getElementById('invite').value"),Boolean,'reply');
+  await new Promise(resolve=>setTimeout(resolve,delay));
+  await host.evaluate(`(()=>{const field=document.getElementById('code');field.value=${JSON.stringify(reply)};field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('connect').click();})()`);
   return {devices,host,guest};
 }
 
@@ -115,7 +122,9 @@ try {
   // One shared network: the guest joins, the peers connect directly between
   // their host addresses, and both compute the same game.
   const lan=network('lan',1);
-  const shared=await invite(lan,lan);
+  // The host takes the reply 45 seconds after the guest shows it: the
+  // guest's connection attempt must still be waiting, not given up.
+  const shared=await invite(lan,lan,45000);
   await Promise.all([shared.host.wait(status+".startsWith('Connected')",'host connection'),
     shared.guest.wait(status+".startsWith('Connected')",'guest connection')]);
   await shared.host.wait("document.getElementById('status').dataset.route==='host/host'",'direct ICE pair');
@@ -127,20 +136,21 @@ try {
   for (const tick of common) assert.equal(guestChecks[tick],hostChecks[tick],'checksum at tick '+tick);
   await finish(shared);
 
-  // Two networks that share only the server: neither device can resolve the
-  // other's address, and both report it once the deadline passes.
+  // Two networks that share only the site's server: neither device can
+  // resolve the other's address. The host reports it once the connection
+  // deadline passes after it takes the reply. The guest keeps waiting for a
+  // host that might still scan its reply (tests/pairing.test.mjs covers its
+  // own, longer deadline).
   const one=network('one',2), two=network('two',3);
   const apart=await invite(one,two);
-  const joined=Date.now();
+  const taken=Date.now();
   const reason=`${status}.startsWith('Could not find the other device on this network.')`;
-  await Promise.all([apart.host.wait(reason,'host reason',CONNECT_MS+20000),
-    apart.guest.wait(reason,'guest reason',CONNECT_MS+20000)]);
-  assert.ok(Date.now()-joined>=CONNECT_MS-1000,'the reason comes from the deadline');
-  for (const page of [apart.host,apart.guest]) {
-    assert.match(await page.evaluate("document.getElementById('lobby-note').textContent"),/^Could not find the other device/);
-  }
+  await apart.host.wait(reason,'host reason',CONNECT_MS+20000);
+  assert.ok(Date.now()-taken>=CONNECT_MS-1000,'the reason comes from the deadline');
+  assert.match(await apart.host.evaluate("document.getElementById('lobby-note').textContent"),/^Could not find the other device/);
+  assert.equal(await apart.guest.evaluate(status),'Waiting for the host to take your reply…');
   await finish(apart);
-  console.log('Chromium in separate network namespaces: a guest on the same network joins and plays in lockstep; on separate networks both players are told the other device could not be found within '+CONNECT_MS/1000+' s');
+  console.log('Chromium in separate network namespaces: a guest on the same network pairs by codes, the host taking its reply 45 s later, and plays in lockstep; on separate networks the host is told the other device could not be found within '+CONNECT_MS/1000+' s');
 } finally {
   // Closing twice is harmless: a browser that already exited just finishes.
   await Promise.all(browsers.map(browser=>browser.close()));

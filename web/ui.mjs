@@ -10,9 +10,10 @@ const ROLES = ['practice', 'host', 'guest'];
 // ui/app.roc decodes them.
 export const UPDATE = ['checking', 'latest', 'ready', 'failed', 'unavailable'];
 
-// `handlers` performs the app's effects: play(role, room), lobby(open),
+// `handlers` performs the app's effects: play(role, code), lobby(open),
 // copy(text) resolving to whether it reached the clipboard, install(),
-// checkForUpdate(), reload() and level(name), one of LEVEL_NAMES.
+// checkForUpdate(), reload(), level(name) (one of LEVEL_NAMES), accept(code)
+// for the host taking a reply, and scan(on) to start or stop the camera.
 export async function mountInterface({wasm, root, flags, handlers}) {
   let emit = null;
   const waiting = [];
@@ -28,6 +29,8 @@ export async function mountInterface({wasm, root, flags, handlers}) {
   defineEffect('air/check-update', () => handlers.checkForUpdate());
   defineEffect('air/reload', () => handlers.reload());
   defineEffect('air/level', args => handlers.level(LEVEL_NAMES[args.u8()]));
+  defineEffect('air/accept', args => handlers.accept(args.str()));
+  defineEffect('air/scan', args => handlers.scan(args.bool()));
   await mount({wasm, root, flags});
 
   // Events sent before the subscription starts wait for it.
@@ -52,5 +55,7 @@ export async function mountInterface({wasm, root, flags, handlers}) {
     lobbyClosed: () => send(13),
     // How a check for a newer build went; `UPDATE` names the states.
     update: state => send(14, w => w.u8(UPDATE.indexOf(state))),
+    replied: (url, qr) => send(15, w => w.str(url).str(qr)),
+    scanned: text => send(16, w => w.str(text)),
   });
 }

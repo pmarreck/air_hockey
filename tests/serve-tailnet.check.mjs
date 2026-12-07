@@ -150,7 +150,7 @@ test('publishing records the port before claiming it', async () => {
     assert.equal((await readFile(box.state, 'utf8')).trim(), String(port));
     const changes = result.calls.filter(mutating);
     assert.equal(changes.length, 2, changes.join('\n'));
-    assert.match(changes[0], new RegExp(`^systemd-run .*--setenv=AH_PUBLIC_ORIGIN=https://box\\.invalid:${port} `));
+    assert.match(changes[0], new RegExp(`^systemd-run .*--setenv=AH_PORT=${port} `));
     assert.equal(changes[1], `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`);
   } finally {
     server.close();

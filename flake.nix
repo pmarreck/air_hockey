@@ -9,6 +9,34 @@
     packages = each (system: let
       pkgs = nixpkgs.legacyPackages.${system};
       math = core-math-wasm.lib.mkBatch { inherit system; preset = "3d-essentials"; };
+      # QR codes for pairing without a server: qrcode-generator draws them and
+      # jsQR reads them from the camera, since Safari offers pages no QR
+      # reader. Both are dependency-free, pinned by their registry hashes and
+      # shipped unmodified with their licenses.
+      qrLibraries = let
+        jsqr = pkgs.fetchurl {
+          url = "https://registry.npmjs.org/jsqr/-/jsqr-1.4.0.tgz";
+          hash = "sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==";
+        };
+        generator = pkgs.fetchurl {
+          url = "https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-2.0.4.tgz";
+          hash = "sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==";
+        };
+      in pkgs.runCommand "air-hockey-qr-libraries" { } ''
+        mkdir -p "$out/vendor" "$out/licenses/jsqr" "$out/licenses/qrcode-generator" jsqr generator
+        tar -xzf ${jsqr} -C jsqr
+        tar -xzf ${generator} -C generator
+        install -m444 jsqr/package/dist/jsQR.js "$out/vendor/jsQR.js"
+        install -m444 jsqr/package/LICENSE "$out/licenses/jsqr/LICENSE"
+        install -m444 generator/package/dist/qrcode.mjs "$out/vendor/qrcode.mjs"
+        # qrcode-generator states its MIT license in its source header.
+        {
+          sed -n '1,16p' generator/package/dist/qrcode.mjs
+          printf '\n%s\n' 'Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:' \
+            'The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.' \
+            'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.'
+        } > "$out/licenses/qrcode-generator/LICENSE"
+      '';
       # The Roc 0.1.0 release binary (tag 0.1.0, commit ee835686), pinned by hash.
       rocRelease = {
         x86_64-linux = { asset = "linux_x86_64"; hash = "sha256-QPPkP3YtvxhZcgFzmm9kW63NBe2/nqNTgFxUU6kzbP0="; };
@@ -119,7 +147,7 @@
           runHook postInstall
         '';
       };
-      inherit roc core;
+      inherit roc core qrLibraries;
       default = pkgs.stdenvNoCC.mkDerivation {
         pname = "air-hockey";
         version = "0.1.0";
@@ -129,7 +157,6 @@
         };
         strictDeps = true;
         nativeBuildInputs = [ pkgs.nodejs pkgs.makeWrapper ];
-        nativeInstallCheckInputs = [ pkgs.qrencode ];
         dontBuild = true;
         installPhase = ''
           runHook preInstall
@@ -137,9 +164,9 @@
           cp server.mjs "$out/share/air-hockey/"
           node scripts/package.mjs "$out/share/air-hockey/web" ${math} \
             '${self.rev or self.dirtyRev or "source"}' '${if self ? revCount then toString self.revCount else ""}' ${core} \
-            ${self.packages.${system}.ui}
+            ${self.packages.${system}.ui} ${qrLibraries}
           makeWrapper ${pkgs.lib.getExe pkgs.nodejs} "$out/bin/air-hockey" \
-            --add-flags "$out/share/air-hockey/server.mjs" --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.qrencode ]}
+            --add-flags "$out/share/air-hockey/server.mjs"
           runHook postInstall
         '';
         doInstallCheck = true;
@@ -157,12 +184,13 @@
         name = "air-hockey-browser-check";
         # util-linux and iproute2 give each player of tests/networks.mjs its
         # own network namespace, without root.
-        runtimeInputs = [ pkgs.nodejs pkgs.qrencode pkgs.util-linux pkgs.iproute2 ];
+        runtimeInputs = [ pkgs.nodejs pkgs.util-linux pkgs.iproute2 ];
         text = ''
           export AIR_HOCKEY_PRODUCT="$1" CHROMIUM=${pkgs.lib.getExe pkgs.chromium}
           node ${./tests}/browser.mjs
           node ${./tests}/layout.mjs
           node ${./tests}/update.mjs
+          node ${./tests}/camera.mjs
           exec unshare --user --map-root-user --net node ${./tests}/networks.mjs
         '';
       };

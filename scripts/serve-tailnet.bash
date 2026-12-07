@@ -92,7 +92,7 @@ origin="https://$name:$port"
 
 stop_unit
 systemd-run --user --unit="$unit" --description='Air Hockey on the tailnet' \
-  --setenv=AH_HOST=127.0.0.1 --setenv=AH_PORT="$port" --setenv=AH_PUBLIC_ORIGIN="$origin" \
+  --setenv=AH_HOST=127.0.0.1 --setenv=AH_PORT="$port" \
   "$site/bin/air-hockey"
 
 # Wait up to ten seconds for the server to accept requests.

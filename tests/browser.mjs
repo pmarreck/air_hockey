@@ -82,6 +82,8 @@ try {
   })`),r=>r.image&&r.invite,'QR invite');
   const invite=offered.invite;
   assert.equal(new URL(invite).origin,url);
+  assert.match(new URL(invite).hash,/^#o=[A-Za-z0-9_-]{60,}$/,'the invite carries the host\'s code');
+  assert.match(offered.src,/^data:image\/svg\+xml,/,'the QR code is drawn in the page, with no server');
   // Escape abandons an opening table too, through the dialog's cancel event.
   await guest.navigate(url);
   await guest.wait('document.documentElement?.dataset.ready','guest startup');
@@ -89,10 +91,17 @@ try {
   await guest.wait("document.getElementById('lobby')?.open && document.getElementById('mode').textContent==='Hosting'",'guest hosting lobby');
   for (const type of ['keyDown','keyUp']) await guest.cdp('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await guest.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice'",'escape returns to practice');
+  // Opened fresh, as a link from the camera app opens.
+  await guest.navigate('about:blank');
   await guest.navigate(invite);
   await guest.wait("document.getElementById('lobby')?.open && !document.getElementById('install-invite').hidden",'invite install path');
-  assert.equal(await guest.evaluate("document.getElementById('invite').value"),invite);
+  assert.equal(await guest.evaluate("document.getElementById('code').value"),invite);
+  assert.equal(await guest.evaluate('location.hash'),'','the invite leaves the address once read');
   await guest.evaluate("document.getElementById('connect').click()");
+  // The guest shows its reply; the host pastes it.
+  const reply=await until(()=>guest.evaluate("document.getElementById('lobby-title').textContent==='Show your reply' && document.getElementById('qr').naturalWidth && document.getElementById('invite').value"),Boolean,'guest reply');
+  assert.match(new URL(reply).hash,/^#a=[A-Za-z0-9_-]{60,}$/);
+  await host.evaluate(`(()=>{const field=document.getElementById('code');field.value=${JSON.stringify(reply)};field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('connect').click();})()`);
   await Promise.all([host.wait("document.getElementById('status').textContent.startsWith('Connected')",'host connection'),
     guest.wait("document.getElementById('status').textContent.startsWith('Connected')",'guest connection')]);
   await host.wait("document.getElementById('status').dataset.route==='host/host'",'direct ICE pair');

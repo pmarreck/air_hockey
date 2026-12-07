@@ -8,7 +8,7 @@ import {fixture,replay} from './replay.mjs';
 
 const product=resolve(process.env.AIR_HOCKEY_PRODUCT), root=join(product,'share','air-hockey');
 const website=join(root,'web'), asset=name=>pathToFileURL(join(website,name));
-const [{compileCore,provider},{newMatch,createPhysics,TABLE},{digest},{makeServer,matchmaker}]=
+const [{compileCore,provider},{newMatch,createPhysics,TABLE},{digest},{makeServer}]=
   await Promise.all([import(asset('core.mjs')),import(asset('physics.mjs')),import(asset('protocol.mjs')),
     import(pathToFileURL(join(root,'server.mjs')))]);
 const module=new WebAssembly.Module(await readFile(asset('core-math.wasm')));
@@ -128,31 +128,22 @@ test('versioned replay checkpoints match the recorded game state',()=>{
   assert.deepEqual(replay(physics,newMatch(),digest,fixture),fixture.checkpoints);
 });
 
-test('QR invite, host access, expiration and artifact content types use the packaged server',async t=>{
-  let time=0;
-  const server=await makeServer({root:website,rooms:matchmaker({now:()=>time})});
+test('the packaged server serves the site with its content types, and no pairing service',async t=>{
+  const server=await makeServer({root:website});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port;
   const req=(path,opts)=>fetch(base+path,opts);
-  const fake=type=>({method:'POST',body:JSON.stringify({type,sdp:'v=0\r\n'})});
-  const request=await req('/api/rooms',fake('offer'));
-  assert.equal(request.status,201);
-  const {room,host,invite}=await request.json(), endpoint='/api/rooms/'+room;
-  assert.equal(invite,base+'/?join='+room);
-  assert.equal((await req(endpoint+'/offer')).status,200);
-  const image=await req(endpoint+'/qr');
-  assert.equal(image.headers.get('content-type'),'image/png');
-  assert.deepEqual([...new Uint8Array(await image.arrayBuffer()).slice(0,8)],[137,80,78,71,13,10,26,10]);
-  assert.equal((await req(endpoint+'/answer')).status,403);
-  assert.equal((await req(endpoint+'/answer',fake('answer'))).status,201);
-  assert.equal((await req(endpoint+'/answer',fake('answer'))).status,409);
-  assert.equal((await (await req(endpoint+'/answer',{headers:{Authorization:'Bearer '+host}})).json()).type,'answer');
-  time=15*60_000;
-  assert.equal((await req(endpoint+'/offer')).status,404);
+  const type=async path=>(await req(path,{method:'HEAD'})).headers.get('content-type');
   assert.match(provider,/^core-math-wasm\/sha256:[0-9a-f]{64}$/);
-  assert.equal((await req('/core-math.wasm',{method:'HEAD'})).headers.get('content-type'),'application/wasm');
+  assert.equal(await type('/core-math.wasm'),'application/wasm');
+  assert.equal(await type('/vendor/jsQR.js'),'text/javascript; charset=utf-8');
+  assert.equal(await type('/vendor/qrcode.mjs'),'text/javascript; charset=utf-8');
+  assert.equal(await type('/licenses/jsqr/LICENSE'),'text/plain; charset=utf-8');
+  assert.equal(await type('/licenses/qrcode-generator/LICENSE'),'text/plain; charset=utf-8');
+  // Players pair by exchanging codes; nothing answers at the old pairing service.
+  assert.equal((await req('/api/rooms',{method:'POST',body:'{}'})).status,404);
   const manifest=await (await req('/app.webmanifest')).json();
   assert.equal(manifest.display,'standalone');
   for (const [url,size] of [...manifest.icons.map(icon=>[icon.src,Number(icon.sizes.split('x')[0])]),['/icons/apple-touch-icon.png',180]]) {

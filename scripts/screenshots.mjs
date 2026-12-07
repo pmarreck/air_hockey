@@ -20,6 +20,7 @@ const url='http://127.0.0.1:'+server.address().port;
 const SCREENS={
   'phone':{width:390,height:844},
   'phone-menu':{width:390,height:844,menu:true},
+  'phone-invite':{width:390,height:844,host:true},
   'phone-sideways':{width:844,height:390},
   'tablet':{width:900,height:1100},
   'desktop':{width:1440,height:900,mobile:false},
@@ -27,11 +28,15 @@ const SCREENS={
 await mkdir(output,{recursive:true});
 const chromium=await launchChromium();
 try {
-  for (const [name,{menu,...screen}] of Object.entries(SCREENS)) {
+  for (const [name,{menu,host,...screen}] of Object.entries(SCREENS)) {
     const page=await chromium.page('',screen);
     await page.navigate(url);
     await page.wait("document.documentElement?.dataset.ready && !document.getElementById('host').disabled",name);
     if (menu) await page.evaluate("document.getElementById('menu').click()");
+    if (host) {
+      await page.evaluate("document.getElementById('host').click()");
+      await page.wait("document.getElementById('qr').naturalWidth>0",'invite');
+    }
     await page.evaluate('new Promise(resolve=>setTimeout(resolve,300))');
     const image=await page.cdp('Page.captureScreenshot',{format:'png'});
     await writeFile(join(output,name+'.png'),Buffer.from(image.data,'base64'));

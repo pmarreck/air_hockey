@@ -3,7 +3,7 @@ import {chmod,cp,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {crc32,deflateSync} from 'node:zlib';
 
-const [out,packagePath,commit,count,corePath,uiPath]=process.argv.slice(2);
+const [out,packagePath,commit,count,corePath,uiPath,qrPath]=process.argv.slice(2);
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 await cp('web',out,{recursive:true});
 const library=join(packagePath,'share','core-math');
@@ -23,6 +23,10 @@ await cp(join(uiPath,'joy-runtime.js'),join(out,'joy-runtime.js'));
 // Copies from the Nix store keep its read-only modes.
 await chmod(join(out,'licenses'),0o755);
 await cp(join(uiPath,'licenses'),join(out,'licenses'),{recursive:true});
+// The QR code libraries for pairing, unmodified, and their licenses.
+await chmod(join(out,'licenses'),0o755);
+await cp(join(qrPath,'licenses'),join(out,'licenses'),{recursive:true});
+await cp(join(qrPath,'vendor'),join(out,'vendor'),{recursive:true});
 const provenance=JSON.parse(await readFile(join(library,'provenance.json'),'utf8'));
 const provider='core-math-wasm/sha256:'+sha(wasm);
 const compatibility=sha(JSON.stringify([provider,sha(coreWasm),...await Promise.all(

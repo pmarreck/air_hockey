@@ -140,7 +140,9 @@ dialog::backdrop { background: #02070cb8; }
 dialog h1 { margin: 5px 28px 10px; font-size: 22px; }
 dialog p { line-height: 1.5; color: var(--quiet); }
 .close { position: absolute; top: 8px; right: 8px; padding: 0 10px; min-height: 34px; font-size: 20px; }
-#qr { display: block; margin: 9px auto 15px; border-radius: 5px; }
+#qr { display: block; margin: 9px auto 15px; border-radius: 5px; image-rendering: pixelated; }
+#scanner { display: block; width: 100%; max-height: 42dvh; margin: 6px 0 12px; border-radius: 8px; background: #000; object-fit: cover; }
+#invite[readonly] { color: var(--quiet); }
 label { display: block; text-align: left; font-size: 13px; margin: 10px 0 6px; }
 input { width: 100%; border: 1px solid #657789; border-radius: 7px; background: #131e2a; color: var(--text); padding: 10px; font-size: 16px; }
 .lobby-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

@@ -7,6 +7,8 @@ import {createCore,fetchVerified,loadRocCore,loadRocModules} from './core-wasm.m
 import {finished,HZ,newMatch,TABLE} from './physics.mjs';
 import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
+import {qrImage} from './qr.mjs';
+import {scanQr} from './scan.mjs';
 import {LEVEL_NAMES,opponent} from './opponent.mjs';
 import {steering} from './steer.mjs';
 import {table} from './table.mjs';
@@ -95,7 +97,11 @@ function configureChannels({control,inputs},role) {
   begin();
 }
 
-function connect(role,room) {
+// A link to this page carrying a pairing code: `o` for the host's invite,
+// `a` for the guest's reply. It works from any address the site is served at.
+const linkTo=(kind,code)=>location.origin+location.pathname+'#'+kind+'='+code;
+
+function connect(role,code) {
   let session;
   try {
     session=newPair(role, channels=>{
@@ -115,16 +121,49 @@ function connect(role,room) {
     });
   } catch (error) { ui.problem(error.message); return; }
   pair=session;
-  const displayInvite=invite=>{ if (pair===session && !ready) ui.invited(invite.url,invite.qr); };
-  const attempt = role==='host' ? session.host(displayInvite) : session.join(room);
-  attempt.catch(error=>{ if (!session.signal.aborted) ui.problem(error.message); });
+  const report=error=>{ if (!session.signal.aborted) ui.problem(error.message); };
+  if (role==='host') {
+    session.host(offer=>{
+      if (pair!==session || ready) return;
+      const link=linkTo('o',offer);
+      ui.invited(link,qrImage(link));
+    }).catch(report);
+  } else {
+    session.join(code,reply=>{
+      if (pair!==session || ready) return;
+      const link=linkTo('a',reply);
+      ui.replied(link,qrImage(link));
+    }).catch(report);
+  }
 }
+
+// Reading QR codes with the camera, for the lobby's scan button.
+let scanning=null;
+function scan(on) {
+  scanning?.abort();
+  scanning=null;
+  if (!on) return;
+  const controller=new AbortController();
+  scanning=controller;
+  scanQr($('scanner'),controller.signal).then(text=>{
+    if (scanning===controller) { scanning=null; ui.scanned(text); }
+  },error=>{
+    if (!controller.signal.aborted) { scanning=null; ui.problem(error.message); }
+  });
+}
+
+// A reply link opened with the camera app on the hosting device opens a new
+// page; it hands the reply to the hosting page in the same browser.
+const replies=typeof BroadcastChannel==='function' ? new BroadcastChannel('air-hockey-replies') : null;
+replies?.addEventListener('message',event=>{
+  if (mode==='host' && pair && !ready && typeof event.data?.reply==='string') ui.scanned(event.data.reply);
+});
 
 // The interface's effects.
 const handlers={
-  play(role,room) {
+  play(role,code) {
     reset(role);
-    if (role!=='practice') connect(role,room);
+    if (role!=='practice') connect(role,code);
   },
   lobby(open) {
     const lobby=$('lobby');
@@ -142,6 +181,12 @@ const handlers={
   },
   checkForUpdate() { return checkForUpdate(true); },
   reload() { location.reload(); },
+  accept(code) {
+    const session=pair;
+    if (!session || mode!=='host') return;
+    session.accept(code).catch(error=>{ if (pair===session && !session.signal.aborted) ui.problem(error.message); });
+  },
+  scan,
   level(name) {
     if (!LEVEL_NAMES.includes(name)) return;
     level=name; cpu=null;
@@ -254,6 +299,23 @@ try {
   ui=await mountInterface({wasm:await fetchVerified('ui.wasm',build.ui),root:$('ui'),
     flags:[standalone?'1':'0',location.origin,location.href,build.revision,level].join('\n'),handlers});
   if (installEvent) ui.installOffer(true);
+  // A pairing code in the address is read once, by the interface above: an
+  // invite is used up by joining, and a reply goes on to the page hosting in
+  // this browser. A reload starts clean.
+  const opened=location.hash;
+  if (/^#[oa]=/.test(opened)) {
+    history.replaceState(null,'',location.pathname+location.search);
+    if (opened.startsWith('#a=')) replies?.postMessage({reply:opened.slice(3)});
+  }
+  // A code arriving in the address of a page already open, as when a link is
+  // pasted into its address bar, is taken at once: an invite joins, and a
+  // reply goes to the game this page is hosting.
+  addEventListener('hashchange',()=>{
+    const code=location.hash;
+    if (!/^#[oa]=/.test(code)) return;
+    history.replaceState(null,'',location.pathname+location.search);
+    ui.scanned(code.slice(3));
+  });
 } catch (error) {
   // Without the interface, say why in the page's own placeholder.
   $('status').textContent=error.message;
