@@ -7,6 +7,7 @@ import {createCore,fetchVerified,loadRocCore,loadRocModules} from './core-wasm.m
 import {finished,HZ,newMatch,TABLE} from './physics.mjs';
 import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
+import {LEVEL_NAMES,opponent} from './opponent.mjs';
 import {steering} from './steer.mjs';
 import {table} from './table.mjs';
 import {mountInterface} from './ui.mjs';
@@ -15,6 +16,11 @@ const $ = id => document.getElementById(id);
 const canvas=$('table'), rink=table(canvas);
 const standalone=matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
 let ui, installEvent, pair, link=null, pumpTimer=0, waiting=false, pointer=steering(), mode='practice', side=1, ready=true;
+// The practice opponent's level, kept on this device, and the opponent
+// playing the current match at that level.
+const LEVEL_KEY='air-hockey-level';
+let level=(()=>{ try { return LEVEL_NAMES.includes(localStorage.getItem(LEVEL_KEY))?localStorage.getItem(LEVEL_KEY):'medium'; } catch { return 'medium'; } })();
+let cpu=null;
 let state=newMatch(), input=state.mallets[1], paced=input;
 let physics, rocModules;
 let last=performance.now(), debt=0;
@@ -23,7 +29,7 @@ const scored=()=>ui?.score(state.score,finished(state));
 
 function reset(role) {
   pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
-  pointer=steering(); state=newMatch(); debt=0;
+  pointer=steering(); state=newMatch(); debt=0; cpu=null;
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
 }
@@ -136,6 +142,11 @@ const handlers={
   },
   checkForUpdate() { return checkForUpdate(true); },
   reload() { location.reload(); },
+  level(name) {
+    if (!LEVEL_NAMES.includes(name)) return;
+    level=name; cpu=null;
+    try { localStorage.setItem(LEVEL_KEY,name); } catch {}
+  },
 };
 
 // Updates. The offline worker keeps one build for the installed app; asking
@@ -228,7 +239,8 @@ function frame(now) {
     for (let n=1; n<=ticks; n++) {
       const aim=n===ticks?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
       const prior=state.score;
-      state=physics.step(state,[physics.bot(state),aim]);
+      cpu??=opponent(physics.bot,level,HZ);
+      state=physics.step(state,[cpu.target(state),aim]);
       if(prior!==state.score)scored();
     }
     if (ticks) paced=input;
@@ -240,7 +252,7 @@ function frame(now) {
 
 try {
   ui=await mountInterface({wasm:await fetchVerified('ui.wasm',build.ui),root:$('ui'),
-    flags:[standalone?'1':'0',location.origin,location.href,build.revision].join('\n'),handlers});
+    flags:[standalone?'1':'0',location.origin,location.href,build.revision,level].join('\n'),handlers});
   if (installEvent) ui.installOffer(true);
 } catch (error) {
   // Without the interface, say why in the page's own placeholder.

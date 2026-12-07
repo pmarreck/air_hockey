@@ -32,6 +32,7 @@ const MEASURE=`(()=>{
     pixels:[canvas.width,canvas.height],
     brand:box(document.querySelector('.brand')), menu:box(document.getElementById('menu')),
     host:box(document.getElementById('host')), score:box(document.querySelector('.scoreboard')),
+    controls:[...document.querySelectorAll('nav button, nav #build')].map(box).filter(Boolean),
     far:box(document.querySelector('.scoreboard .far')), near:box(document.querySelector('.scoreboard .near')),
     status:box(document.querySelector('footer')),
     scroll:[document.scrollingElement.scrollWidth,document.scrollingElement.scrollHeight],
@@ -75,6 +76,10 @@ async function sides(screen) {
   assert.ok(found.rink.height>=screen.height-PAD.top-PAD.bottom-1,'full height: '+JSON.stringify(found.rink));
   assert.equal(found.menu,null,'no menu button');
   assert.ok(found.host&&found.host.right<=found.rink.left&&found.brand.right<=found.rink.left,'controls left of the table');
+  assert.ok(found.controls.length>=8,'every control shows: '+found.controls.length);
+  for (const control of found.controls) {
+    assert.ok(within(control,screen.width,screen.height)&&control.right<=found.rink.left,'control on screen beside the table: '+JSON.stringify(control));
+  }
   assert.ok(found.score.left>=found.rink.right,'score right of the table');
   assert.ok(found.far.bottom<=found.near.top,'opponent score above the player score');
 }
@@ -104,7 +109,19 @@ try {
 
   await sides({width:1280,height:800,mobile:false});
   await sides({width:844,height:390});
-  console.log('Chromium layout: the table fills a phone\'s width with controls behind a menu, and the full height beside the controls and score on a tablet, a desktop and a phone turned sideways');
+
+  // The practice opponent's level: chosen in the controls, kept on the device.
+  const desk=await open({width:1280,height:800,mobile:false});
+  const pressed="[...document.querySelectorAll('.levels button')].filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>b.textContent)";
+  assert.deepEqual(await desk.evaluate(pressed),['Medium'],'medium until chosen otherwise');
+  await desk.evaluate("document.getElementById('level-Easy').click()");
+  await desk.wait(`${pressed}.join()==='Easy'`,'easy chosen');
+  assert.equal(await desk.evaluate("localStorage.getItem('air-hockey-level')"),'easy');
+  await desk.navigate(url);
+  await desk.wait(`document.documentElement?.dataset.ready && ${pressed}.join()==='Easy'`,'easy kept after a reload');
+  await desk.evaluate("document.getElementById('host').click()");
+  await desk.wait("document.querySelector('.levels').hidden",'no level while hosting');
+  console.log('Chromium layout: the table fills a phone\'s width with controls behind a menu, and the full height beside the controls and score on a tablet, a desktop and a phone turned sideways; the opponent level is chosen there and kept');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

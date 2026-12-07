@@ -127,6 +127,7 @@ footer {
 }
 @media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 430px) {
   nav.closed, nav.open { grid-template-columns: 1fr 1fr; }
+  .levels, #build { grid-column: 1 / -1; }
   .controls { gap: 8px; }
 }
 
@@ -146,3 +147,8 @@ input { width: 100%; border: 1px solid #657789; border-radius: 7px; background: 
 #connect, #update.ready { background: #91d8ed; color: #13232d; }
 #build { color: var(--quiet); font-size: 11px; letter-spacing: .04em; }
 #install-note { margin-bottom: 0; text-align: left; }
+/* The practice opponent's level: four small buttons under a caption. */
+.levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.levels-title { grid-column: 1 / -1; font-size: 11px; color: var(--quiet); letter-spacing: .06em; text-transform: uppercase; }
+.levels button { min-height: 34px; padding: 0 6px; font-size: 12px; }
+.levels button[aria-pressed="true"] { background: #91d8ed; color: #13232d; }

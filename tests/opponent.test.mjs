@@ -1,0 +1,103 @@
+// The practice opponent's difficulty levels: easier levels see the table late
+// and move their paddle slowly, so they save fewer shots and shoot softer.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {test} from 'node:test';
+import {LEVELS, LEVEL_NAMES, opponent} from '../web/opponent.mjs';
+
+const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
+const load = name => import(pathToFileURL(join(website, name)));
+const [{compileCore}, {newMatch, createPhysics, TABLE, HZ}] = await Promise.all(['core.mjs', 'physics.mjs'].map(load));
+const physics = createPhysics(compileCore(new WebAssembly.Module(await readFile(join(website, 'core-math.wasm')))));
+const parked = [.15, 2.0];
+
+test('the levels run from easiest to hardest, and an unknown level plays medium', () => {
+  assert.deepEqual(LEVEL_NAMES, ['easy', 'medium', 'hard', 'pro']);
+  const named = LEVEL_NAMES.map(name => LEVELS[name]);
+  for (let i = 1; i < named.length; i++) {
+    assert.ok(named[i].reaction < named[i - 1].reaction && named[i].speed > named[i - 1].speed);
+  }
+  assert.deepEqual(LEVELS.pro, {reaction: 0, speed: 6.4}, 'the hardest level is the full-strength opponent');
+  const seen = [];
+  const unknown = opponent(state => { seen.push(state); return state.mallets[0]; }, 'impossible', HZ);
+  const states = Array.from({length: 30}, (_, tick) => ({...newMatch(), tick}));
+  for (const state of states) unknown.target(state);
+  assert.equal(seen.at(-1).tick, 29 - Math.round(LEVELS.medium.reaction * HZ));
+});
+
+test('each level decides from the table as it was its reaction time ago', () => {
+  for (const name of LEVEL_NAMES) {
+    const seen = [], delay = Math.round(LEVELS[name].reaction * HZ);
+    const cpu = opponent(state => { seen.push(state.tick); return state.mallets[0]; }, name, HZ);
+    for (let tick = 0; tick < 60; tick++) cpu.target({...newMatch(), tick});
+    // Until it has seen that far back, it plays from the first state.
+    assert.deepEqual(seen, Array.from({length: 60}, (_, tick) => Math.max(0, tick - delay)), name);
+  }
+});
+
+test('each level moves its paddle no faster than its speed', () => {
+  for (const name of LEVEL_NAMES) {
+    const cpu = opponent(physics.bot, name, HZ);
+    let state = {...newMatch(), puck: [.3, .9, 1.5, -2.5, 0]}, fastest = 0;
+    for (let tick = 0; tick < HZ * 4; tick++) {
+      const [x, y] = state.mallets[0];
+      state = physics.step(state, [cpu.target(state), parked]);
+      fastest = Math.max(fastest, Math.hypot(state.mallets[0][0] - x, state.mallets[0][1] - y) * HZ);
+    }
+    assert.ok(fastest <= LEVELS[name].speed + 1e-9, `${name} moved at ${fastest} m/s`);
+    assert.ok(fastest > LEVELS[name].speed * .9, `${name} reaches its speed: ${fastest} m/s`);
+  }
+});
+
+// A seeded set of shots at the opponent's goal, from the near side of the
+// center line at 6 to 14 m/s.
+let seed = 7n;
+const random = () => {
+  seed = (seed * 6364136223846793005n + 1442695040888963407n) & 0xffffffffffffffffn;
+  return Number(seed >> 11n) / 2 ** 53;
+};
+const shots = Array.from({length: 100}, () => {
+  const x = .1 + random() * 1.02, y = 1.2 + random() * .4, speed = 6 + random() * 8;
+  const aim = TABLE.leftPost + .04 + random() * (TABLE.rightPost - TABLE.leftPost - .08);
+  const dx = aim - x, dy = -y, length = Math.hypot(dx, dy);
+  return [x, y, dx / length * speed, dy / length * speed, 0];
+});
+
+function saves(name) {
+  let saved = 0;
+  for (const puck of shots) {
+    const cpu = opponent(physics.bot, name, HZ);
+    let state = {...newMatch(), puck, mallets: [[.61, .34], parked]};
+    for (let tick = 0; tick < HZ * 3 && state.score[1] === 0; tick++) state = physics.step(state, [cpu.target(state), parked]);
+    if (state.score[1] === 0) saved++;
+  }
+  return saved;
+}
+
+// The median speed of the shot each level makes from a resting puck.
+function shotSpeed(name) {
+  const speeds = [];
+  for (const x of [.2, .4, .61, .8, 1]) for (const y of [.35, .55, .75, .95]) {
+    const cpu = opponent(physics.bot, name, HZ);
+    let state = {...newMatch(), puck: [x, y, 0, 0, 0], mallets: [[.61, .2], parked]}, fastest = 0;
+    for (let tick = 0; tick < HZ * 4 && state.puck[1] <= TABLE.middleY; tick++) {
+      state = physics.step(state, [cpu.target(state), parked]);
+      if (state.puck[3] > 0) fastest = Math.max(fastest, Math.hypot(state.puck[2], state.puck[3]));
+    }
+    speeds.push(fastest);
+  }
+  return speeds.sort((a, b) => a - b)[speeds.length >> 1];
+}
+
+test('harder levels save more shots and shoot harder', () => {
+  const saved = LEVEL_NAMES.map(saves), speed = LEVEL_NAMES.map(shotSpeed);
+  const report = JSON.stringify({saved, speed});
+  for (let i = 1; i < LEVEL_NAMES.length; i++) {
+    assert.ok(saved[i] >= saved[i - 1], report);
+    assert.ok(speed[i] > speed[i - 1] + 1.5, report);
+  }
+  assert.ok(saved[3] >= 95, 'the full-strength opponent saves nearly everything: ' + report);
+  assert.ok(saved[0] <= 80, 'the easiest lets a fifth or more through: ' + report);
+});

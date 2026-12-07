@@ -3,6 +3,7 @@
 // events on the app's `air/events` subscription. The event numbers and Wire
 // fields match `decode` in ui/app.roc.
 import {defineEffect, defineSubscription, mount, WireWriter} from './joy-runtime.js';
+import {LEVEL_NAMES} from './opponent.mjs';
 
 const ROLES = ['practice', 'host', 'guest'];
 // The states of a check for a newer build, numbered as `update_state` in
@@ -11,7 +12,7 @@ export const UPDATE = ['checking', 'latest', 'ready', 'failed', 'unavailable'];
 
 // `handlers` performs the app's effects: play(role, room), lobby(open),
 // copy(text) resolving to whether it reached the clipboard, install(),
-// checkForUpdate() and reload().
+// checkForUpdate(), reload() and level(name), one of LEVEL_NAMES.
 export async function mountInterface({wasm, root, flags, handlers}) {
   let emit = null;
   const waiting = [];
@@ -26,6 +27,7 @@ export async function mountInterface({wasm, root, flags, handlers}) {
   defineEffect('air/install', () => handlers.install());
   defineEffect('air/check-update', () => handlers.checkForUpdate());
   defineEffect('air/reload', () => handlers.reload());
+  defineEffect('air/level', args => handlers.level(LEVEL_NAMES[args.u8()]));
   await mount({wasm, root, flags});
 
   // Events sent before the subscription starts wait for it.

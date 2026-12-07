@@ -20,6 +20,13 @@ import Invite
 
 Mode : [Practice, Hosting, Guest]
 
+## How hard the practice opponent plays, easiest first, in the order of
+## LEVEL_NAMES in web/opponent.mjs.
+Level : [Easy, Medium, Hard, Pro]
+
+levels : List((Level, Str))
+levels = [(Easy, "Easy"), (Medium, "Medium"), (Hard, "Hard"), (Pro, "Pro")]
+
 ## What the lobby shows besides its title and note.
 Part : [Qr, InviteField, Copy, Connect, InstallInvite, InstallNote]
 
@@ -50,11 +57,13 @@ Model : {
 	## The build this page runs, such as r29-39e22c.
 	build : Str,
 	update : Events.UpdateState,
+	level : Level,
 }
 
 Msg : [
 	MenuClicked,
 	UpdateClicked,
+	LevelChosen(Level),
 	ReloadClicked,
 	PracticeClicked,
 	HostClicked,
@@ -71,8 +80,9 @@ Msg : [
 helps : Str
 helps = "Drag on your half to move your paddle."
 
-## Flags are four lines: "1" when running as an installed app, the page's
-## origin, its URL, which may carry an invite, and the build's revision.
+## Flags are five lines: "1" when running as an installed app, the page's
+## origin, its URL, which may carry an invite, the build's revision, and the
+## practice opponent's level as saved on this device.
 init : Str -> (Model, List(Effect(Msg)))
 init = |flags| {
 	lines = flags.split_on("\n")
@@ -97,6 +107,12 @@ init = |flags| {
 			connected: Bool.False,
 			menu_open: Bool.False,
 			build: lines.get(3) ?? "",
+			level: match lines.get(4) ?? "" {
+				"easy" => Easy
+				"hard" => Hard
+				"pro" => Pro
+				_ => Medium
+			},
 			update: Idle,
 		},
 		[],
@@ -110,6 +126,7 @@ update = |model, msg|
 		UpdateClicked => ({ ..menu_closed(model), update: Checking }, [check_update])
 		ReloadClicked => (model, [reload])
 		PracticeClicked => practice(menu_closed(model))
+		LevelChosen(level) => ({ ..menu_closed(model), level }, [choose_level(level)])
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => (prepare_join(menu_closed(model), ""), [show_lobby(Bool.True)])
 		InstallClicked => install(menu_closed(model))
@@ -313,6 +330,19 @@ copy = |invite| Effect.call("air/copy", Wire.writer({}).str(invite).done(), |rep
 prompt_install : Effect(Msg)
 prompt_install = Effect.send("air/install", [])
 
+## The opponent's level, by its position in `levels`.
+choose_level : Level -> Effect(Msg)
+choose_level = |level| {
+	number : U8
+	number = match level {
+		Easy => 0
+		Medium => 1
+		Hard => 2
+		Pro => 3
+	}
+	Effect.send("air/level", Wire.writer({}).u8(number).done())
+}
+
 check_update : Effect(Msg)
 check_update = Effect.send("air/check-update", [])
 
@@ -367,6 +397,18 @@ view = |model| {
 						[id("match-controls"), class(if (model.menu_open) "open" else "closed"), aria("label", "Match controls")],
 						[
 							button([id("practice"), type("button"), disabled(idle), on_click(PracticeClicked)], [text("Practice")]),
+							div(
+								[class("levels"), role("group"), aria("label", "Opponent level"), hidden(model.mode != Practice)],
+								[span([class("levels-title")], [text("Opponent")])].concat(
+									levels.map(
+										|(level, name)|
+											button(
+												[id("level-${name}"), type("button"), aria("pressed", if (level == model.level) "true" else "false"), on_click(LevelChosen(level))],
+												[text(name)],
+											),
+									),
+								),
+							),
 							button([id("host"), type("button"), disabled(idle), on_click(HostClicked)], [text("Host")]),
 							button([id("join"), type("button"), disabled(idle), on_click(JoinClicked)], [text("Join")]),
 							button([id("install"), type("button"), hidden(!model.install_button), on_click(InstallClicked)], [text("Install")]),
@@ -549,4 +591,12 @@ expect {
 	(failed, _) = update(model, event(Wire.writer({}).u8(14).u8(3).done()))
 	(unknown, _) = update(model, event(Wire.writer({}).u8(14).u8(9).done()))
 	latest.update == Latest and latest.status == "You have the latest build." and failed.update == Failed and unknown.update == Idle
+}
+
+expect {
+	# The saved level comes in the flags; choosing another one sends it on.
+	model = update(fresh("0\no\nu\nr1-abcdef\nhard"), event(ready)).0
+	(chosen, effects) = update(model, LevelChosen(Easy))
+	level_args = effects.first().map_ok(|e| Effect.identity(e).args) ?? []
+	model.level == Hard and chosen.level == Easy and effect_ids(effects) == ["air/level"] and level_args == Wire.writer({}).u8(0).done() and fresh("0\no\nu\nr\nunknown").level == Medium
 }
