@@ -27,7 +27,8 @@ const provenance=JSON.parse(await readFile(join(library,'provenance.json'),'utf8
 const provider='core-math-wasm/sha256:'+sha(wasm);
 const compatibility=sha(JSON.stringify([provider,sha(coreWasm),...await Promise.all(
   ['core.mjs','core-wasm.mjs','lockstep.mjs','physics.mjs','protocol.mjs'].map(file=>readFile(join(out,file)).then(sha)))]));
-const revision=count&&/^[a-f0-9]{40}$/.test(commit)?'r'+count+'-'+commit.slice(0,6):'Development build';
+// A build of uncommitted changes has no commit to name it by.
+const revision=count&&/^[a-f0-9]{40}$/.test(commit)?'r'+count+'-'+commit.slice(0,6):'development';
 await writeFile(join(out,'build-info.mjs'),'export const build = '+JSON.stringify({
   revision,commit,provider,core:'sha256:'+sha(coreWasm),ui:'sha256:'+sha(uiWasm),coreMathCommit:provenance.commit,compatibility,
 })+';\n');

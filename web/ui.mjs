@@ -5,9 +5,13 @@
 import {defineEffect, defineSubscription, mount, WireWriter} from './joy-runtime.js';
 
 const ROLES = ['practice', 'host', 'guest'];
+// The states of a check for a newer build, numbered as `update_state` in
+// ui/app.roc decodes them.
+export const UPDATE = ['checking', 'latest', 'ready', 'failed', 'unavailable'];
 
 // `handlers` performs the app's effects: play(role, room), lobby(open),
-// copy(text) resolving to whether it reached the clipboard, and install().
+// copy(text) resolving to whether it reached the clipboard, install(),
+// checkForUpdate() and reload().
 export async function mountInterface({wasm, root, flags, handlers}) {
   let emit = null;
   const waiting = [];
@@ -20,6 +24,8 @@ export async function mountInterface({wasm, root, flags, handlers}) {
   defineEffect('air/lobby', args => handlers.lobby(args.bool()));
   defineEffect('air/copy', async args => new WireWriter().bool(await handlers.copy(args.str())));
   defineEffect('air/install', () => handlers.install());
+  defineEffect('air/check-update', () => handlers.checkForUpdate());
+  defineEffect('air/reload', () => handlers.reload());
   await mount({wasm, root, flags});
 
   // Events sent before the subscription starts wait for it.
@@ -42,5 +48,7 @@ export async function mountInterface({wasm, root, flags, handlers}) {
     disconnected: () => send(11),
     installOffer: available => send(12, w => w.bool(available)),
     lobbyClosed: () => send(13),
+    // How a check for a newer build went; `UPDATE` names the states.
+    update: state => send(14, w => w.u8(UPDATE.indexOf(state))),
   });
 }

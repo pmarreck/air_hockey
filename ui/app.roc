@@ -24,6 +24,10 @@ Part : [Qr, InviteField, Copy, Connect, InstallInvite, InstallNote]
 
 Lobby : { open : Bool, title : Str, note : Str, parts : List(Part) }
 
+## Where a check for a newer build stands. `Ready` means a new build has
+## installed and runs from the next load.
+UpdateState : [Idle, Checking, Latest, Ready, Failed, Unavailable]
+
 Model : {
 	mode : Mode,
 	red : U64,
@@ -45,10 +49,16 @@ Model : {
 	## Whether the match controls are open on a narrow screen, where they
 	## hide behind a menu button. Wider screens always show them.
 	menu_open : Bool,
+
+	## The build this page runs, such as r29-39e22c.
+	build : Str,
+	update : UpdateState,
 }
 
 Msg : [
 	MenuClicked,
+	UpdateClicked,
+	ReloadClicked,
 	PracticeClicked,
 	HostClicked,
 	JoinClicked,
@@ -76,13 +86,14 @@ Event : [
 	Disconnected,
 	InstallOffer(Bool),
 	Closed,
+	Update(UpdateState),
 ]
 
 helps : Str
 helps = "Drag on your half to move your paddle."
 
-## Flags are three lines: "1" when running as an installed app, the page's
-## origin, and its URL, which may carry an invite.
+## Flags are four lines: "1" when running as an installed app, the page's
+## origin, its URL, which may carry an invite, and the build's revision.
 init : Str -> (Model, List(Effect(Msg)))
 init = |flags| {
 	lines = flags.split_on("\n")
@@ -106,6 +117,8 @@ init = |flags| {
 			install_button: !standalone,
 			connected: Bool.False,
 			menu_open: Bool.False,
+			build: lines.get(3) ?? "",
+			update: Idle,
 		},
 		[],
 	)
@@ -115,6 +128,8 @@ update : Model, Msg -> (Model, List(Effect(Msg)))
 update = |model, msg|
 	match msg {
 		MenuClicked => ({ ..model, menu_open: !model.menu_open }, [])
+		UpdateClicked => ({ ..menu_closed(model), update: Checking }, [check_update])
+		ReloadClicked => (model, [reload])
 		PracticeClicked => practice(menu_closed(model))
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => (prepare_join(menu_closed(model), ""), [show_lobby(Bool.True)])
@@ -206,6 +221,17 @@ apply = |model, event|
 
 		InstallOffer(available) => ({ ..model, can_prompt: available, install_button: available }, [])
 		Closed => lobby_closed(model)
+		Update(state) => {
+			updated = { ..model, update: state }
+			match state {
+				Idle => (updated, [])
+				Checking => (updated, [])
+				Latest => ({ ..updated, status: "You have the latest build." }, [])
+				Ready => ({ ..updated, status: "A new build is ready. Reload to play it." }, [])
+				Failed => ({ ..updated, status: "Couldn’t check for an update. Reconnect and try again." }, [])
+				Unavailable => ({ ..updated, status: "This browser loads the latest build each time. Reload the page to get it." }, [])
+			}
+		}
 	}
 
 DecodeProblem : [BadWire(Wire.Problem), UnknownEvent]
@@ -241,9 +267,26 @@ decode = |bytes| {
 		11 => Ok(Disconnected)
 		12 => one_bool(rest).map_ok(|available| InstallOffer(available))
 		13 => Ok(Closed)
+		14 => {
+			(state, _) = wire(rest.u8())?
+			update_state(state).map_ok(|known| Update(known))
+		}
+
 		_ => Err(UnknownEvent)
 	}
 }
+
+## The update states in the order of UPDATE in web/ui.mjs.
+update_state : U8 -> Try(UpdateState, DecodeProblem)
+update_state = |number|
+	match number {
+		0 => Ok(Checking)
+		1 => Ok(Latest)
+		2 => Ok(Ready)
+		3 => Ok(Failed)
+		4 => Ok(Unavailable)
+		_ => Err(UnknownEvent)
+	}
 
 wire : Try((a, Wire.Reader), Wire.Problem) -> Try((a, Wire.Reader), DecodeProblem)
 wire = |result| result.map_err(|problem| BadWire(problem))
@@ -365,6 +408,12 @@ copy = |invite| Effect.call("air/copy", Wire.writer({}).str(invite).done(), |rep
 prompt_install : Effect(Msg)
 prompt_install = Effect.send("air/install", [])
 
+check_update : Effect(Msg)
+check_update = Effect.send("air/check-update", [])
+
+reload : Effect(Msg)
+reload = Effect.send("air/reload", [])
+
 subscriptions : Model -> List(Sub(Msg))
 subscriptions = |_| [Sub.listen("air/events", [], |bytes| Event(bytes))]
 
@@ -416,6 +465,8 @@ view = |model| {
 							button([id("host"), type("button"), disabled(idle), on_click(HostClicked)], [text("Host")]),
 							button([id("join"), type("button"), disabled(idle), on_click(JoinClicked)], [text("Join")]),
 							button([id("install"), type("button"), hidden(!model.install_button), on_click(InstallClicked)], [text("Install")]),
+							update_button(model.update),
+							span([id("build")], [text(if (model.build == "") "" else "Build ${model.build}")]),
 						],
 					),
 				],
@@ -465,6 +516,16 @@ view = |model| {
 		],
 	)
 }
+
+## The update control: it checks for a newer build, and once one has
+## installed it reloads into it.
+update_button : UpdateState -> Html(Msg)
+update_button = |state|
+	match state {
+		Ready => button([id("update"), class("ready"), type("button"), on_click(ReloadClicked)], [text("Reload to update")])
+		Checking => button([id("update"), type("button"), disabled(Bool.True)], [text("Checking…")])
+		_ => button([id("update"), type("button"), on_click(UpdateClicked)], [text("Check for update")])
+	}
 
 # Tests drive update with messages and inspect the effects as data.
 fresh : Str -> Model
@@ -565,4 +626,22 @@ expect {
 	(hosting, _) = update(opened, HostClicked)
 	(closed, _) = update(opened, MenuClicked)
 	opened.menu_open and none.len() == 0 and !hosting.menu_open and hosting.mode == Hosting and !closed.menu_open
+}
+
+expect {
+	# A check asked for from the menu, then the worker reporting a new build.
+	(opened, _) = update(update(fresh("0\no\nu\nr29-39e22c"), event(ready)).0, MenuClicked)
+	(checking, effects) = update(opened, UpdateClicked)
+	(ready_to_reload, _) = update(checking, event(Wire.writer({}).u8(14).u8(2).done()))
+	(_, reloading) = update(ready_to_reload, ReloadClicked)
+	checking.update == Checking and !checking.menu_open and effect_ids(effects) == ["air/check-update"] and ready_to_reload.update == Ready and effect_ids(reloading) == ["air/reload"] and opened.build == "r29-39e22c"
+}
+
+expect {
+	# A check that finds nothing newer, one that fails, and an unknown state.
+	model = update(fresh("0\no\nu\nr1-abcdef"), event(ready)).0
+	(latest, _) = update(model, event(Wire.writer({}).u8(14).u8(1).done()))
+	(failed, _) = update(model, event(Wire.writer({}).u8(14).u8(3).done()))
+	(unknown, _) = update(model, event(Wire.writer({}).u8(14).u8(9).done()))
+	latest.update == Latest and latest.status == "You have the latest build." and failed.update == Failed and unknown.update == Idle
 }

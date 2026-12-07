@@ -162,6 +162,7 @@
           export AIR_HOCKEY_PRODUCT="$1" CHROMIUM=${pkgs.lib.getExe pkgs.chromium}
           node ${./tests}/browser.mjs
           node ${./tests}/layout.mjs
+          node ${./tests}/update.mjs
           exec unshare --user --map-root-user --net node ${./tests}/networks.mjs
         '';
       };

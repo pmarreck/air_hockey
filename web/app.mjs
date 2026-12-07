@@ -134,7 +134,57 @@ const handlers={
     installEvent=null;
     await prompt?.prompt();
   },
+  checkForUpdate() { return checkForUpdate(true); },
+  reload() { location.reload(); },
 };
+
+// Updates. The offline worker keeps one build for the installed app; asking
+// the browser to update the worker fetches a newer build if the site has
+// one. The new worker takes over at once, and the next load runs its build.
+let registration=null, lastCheck=-Infinity;
+function activated(worker) {
+  return new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>finish(false),60000);
+    function finish(success) {
+      clearTimeout(timeout);
+      worker.removeEventListener('statechange',changed);
+      if (success) resolve(); else reject(new Error('The new build did not install.'));
+    }
+    function changed() {
+      if (worker.state==='activated') finish(true);
+      else if (worker.state==='redundant') finish(false);
+    }
+    worker.addEventListener('statechange',changed);
+    changed();
+  });
+}
+// Asked for (`shown`), every step shows; the automatic checks stay quiet
+// unless they find a new build, which the worker taking over reports.
+async function checkForUpdate(shown) {
+  if (!registration) { if (shown) ui.update('unavailable'); return; }
+  lastCheck=performance.now();
+  if (shown) ui.update('checking');
+  try {
+    await registration.update();
+    const next=registration.installing??registration.waiting;
+    if (next) await activated(next);
+    else if (shown) ui.update('latest');
+  } catch { if (shown) ui.update('failed'); }
+}
+function watchForUpdates(found) {
+  registration=found;
+  let current=navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    // The first worker to take over a fresh page brings the same build.
+    if (current) ui.update('ready');
+    current=navigator.serviceWorker.controller;
+  });
+  // Check when the app comes back into view, at most once a minute.
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden && performance.now()-lastCheck>60000) checkForUpdate(false);
+  });
+  checkForUpdate(false);
+}
 window.addEventListener('beforeinstallprompt',event=>{
   event.preventDefault(); installEvent=event; ui?.installOffer(true);
 });
@@ -190,7 +240,7 @@ function frame(now) {
 
 try {
   ui=await mountInterface({wasm:await fetchVerified('ui.wasm',build.ui),root:$('ui'),
-    flags:[standalone?'1':'0',location.origin,location.href].join('\n'),handlers});
+    flags:[standalone?'1':'0',location.origin,location.href,build.revision].join('\n'),handlers});
   if (installEvent) ui.installOffer(true);
 } catch (error) {
   // Without the interface, say why in the page's own placeholder.
@@ -204,7 +254,8 @@ try {
   ui.ready();
   document.documentElement.dataset.ready='true';
   document.documentElement.dataset.build=build.revision;
-  navigator.serviceWorker?.register('/service-worker.js').catch(error=>{console.warn('Offline setup failed',error);});
+  navigator.serviceWorker?.register('/service-worker.js',{updateViaCache:'none'}).then(watchForUpdates)
+    .catch(error=>{console.warn('Offline setup failed',error);});
 } catch (error) {
   ui.failed(error.message);
 }

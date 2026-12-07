@@ -143,5 +143,6 @@ dialog p { line-height: 1.5; color: var(--quiet); }
 label { display: block; text-align: left; font-size: 13px; margin: 10px 0 6px; }
 input { width: 100%; border: 1px solid #657789; border-radius: 7px; background: #131e2a; color: var(--text); padding: 10px; font-size: 16px; }
 .lobby-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-#connect { background: #91d8ed; color: #13232d; }
+#connect, #update.ready { background: #91d8ed; color: #13232d; }
+#build { color: var(--quiet); font-size: 11px; letter-spacing: .04em; }
 #install-note { margin-bottom: 0; text-align: left; }
