@@ -22,7 +22,7 @@ const compatibility=sha(JSON.stringify([provider,sha(coreWasm),...await Promise.
   ['core.mjs','core-wasm.mjs','physics.mjs','protocol.mjs'].map(file=>readFile(join(out,file)).then(sha)))]));
 const revision=count&&/^[a-f0-9]{40}$/.test(commit)?'r'+count+'-'+commit.slice(0,6):'Development build';
 await writeFile(join(out,'build-info.mjs'),'export const build = '+JSON.stringify({
-  revision,commit,provider,coreMathCommit:provenance.commit,compatibility,
+  revision,commit,provider,core:'sha256:'+sha(coreWasm),coreMathCommit:provenance.commit,compatibility,
 })+';\n');
 
 function pngChunk(kind,bytes){

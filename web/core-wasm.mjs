@@ -62,3 +62,21 @@ export function createCore(coreModule, coreMathModule) {
     },
   });
 }
+
+async function verified(name, expected) {
+  const response = await fetch(new URL(name, import.meta.url));
+  if (!response.ok) throw new Error(name + ' did not load');
+  const bytes = await response.arrayBuffer();
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+    n => n.toString(16).padStart(2, '0')).join('');
+  if (!expected.endsWith(':' + digest)) throw new Error(name + ' does not match this build');
+  return WebAssembly.compile(bytes);
+}
+
+// Fetch the core and CoreMath, check both against this build's digests, and
+// bind them together.
+export async function loadRocCore() {
+  const {build} = await import('./build-info.mjs');
+  const [core, coreMath] = await Promise.all([verified('core.wasm', build.core), verified('core-math.wasm', build.provider)]);
+  return createCore(core, coreMath);
+}

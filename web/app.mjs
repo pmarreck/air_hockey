@@ -1,6 +1,6 @@
 import {build} from './build-info.mjs';
-import {loadCore} from './core.mjs';
-import {createPhysics,finished,HZ,newMatch,TABLE} from './physics.mjs';
+import {loadRocCore} from './core-wasm.mjs';
+import {finished,HZ,newMatch,TABLE} from './physics.mjs';
 import {guestMatch,hostMatch} from './protocol.mjs';
 import {inviteId,newPair} from './pairing.mjs';
 import {table} from './table.mjs';
@@ -219,7 +219,7 @@ function frame(now) {
 }
 
 try {
-  physics=createPhysics(await loadCore());
+  physics=await loadRocCore();
   labels();status(helps);
   document.documentElement.dataset.ready='true';
   document.documentElement.dataset.build=build.revision;

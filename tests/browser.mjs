@@ -105,12 +105,28 @@ try {
   await host.navigate(url);
   await host.wait('document.documentElement?.dataset.ready','CoreMath startup');
   await host.wait('Boolean(navigator.serviceWorker.controller)','active offline worker');
+  // The JavaScript reference and the shipped Roc core, both in Chromium's engine:
+  // each must reproduce the recorded replay, and they must agree on every field
+  // of a seeded random game, signed zeros included.
   const browserReplay=await host.evaluate(`(async()=>{
-    const [{loadCore},{createPhysics,newMatch},{digest}]=await Promise.all([
-      import('/core.mjs'),import('/physics.mjs'),import('/protocol.mjs')]);
-    return (${replay.toString()})(createPhysics(await loadCore()),newMatch(),digest,${JSON.stringify(fixture)});
+    const [{loadCore},{createPhysics,newMatch},{digest},{loadRocCore}]=await Promise.all([
+      import('/core.mjs'),import('/physics.mjs'),import('/protocol.mjs'),import('/core-wasm.mjs')]);
+    const replay=${replay.toString()}, fixture=${JSON.stringify(fixture)};
+    const reference=createPhysics(await loadCore()), roc=await loadRocCore();
+    let seed=1, expected=newMatch(), actual=newMatch(), targets=expected.mallets, mismatch=null;
+    const random=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;
+    const fields=s=>[s.tick,...s.score,...s.puck,...s.mallets.flat()];
+    for (let tick=0; tick<1200&&!mismatch; tick++) {
+      if (random()<.1) targets=[[random()*1.22,random()*1.17],[random()*1.22,1.17+random()*1.17]];
+      expected=reference.step(expected,targets); actual=roc.step(actual,targets);
+      const e=fields(expected), a=fields(actual);
+      if (e.some((x,i)=>!Object.is(x,a[i]))) mismatch={tick,expected:e,actual:a};
+    }
+    return {reference:replay(reference,newMatch(),digest,fixture),roc:replay(roc,newMatch(),digest,fixture),mismatch};
   })()`);
-  assert.deepEqual(browserReplay,fixture.checkpoints);
+  assert.deepEqual(browserReplay.reference,fixture.checkpoints);
+  assert.deepEqual(browserReplay.roc,fixture.checkpoints);
+  assert.equal(browserReplay.mismatch,null);
   await host.evaluate("document.getElementById('host').click()");
   const offered=await until(()=>host.evaluate(`({
     image: document.getElementById('qr').naturalWidth, src: document.getElementById('qr').getAttribute('src'),
