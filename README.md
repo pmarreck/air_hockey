@@ -102,6 +102,14 @@ offline cache finishes, then you can practice offline.
   the input delay from the measured round trip and adjusts it during the
   match; a peer whose timeline runs ahead of the other's holds a tick at a
   time.
+- `ui/` is the interface around the table, a [Joy](https://github.com/niclas-ahden/joy)
+  app in Roc compiled to `ui.wasm`: the mode, scores, status line and the
+  pairing lobby, including invite parsing. `web/app.mjs` keeps the table,
+  the frame loop, touch input, WebRTC and pairing; it reports what happens
+  as events on the app's `air/events` subscription, and the app answers
+  with effects (play, open or close the lobby, copy, install), all as Wire
+  bytes through `web/ui.mjs`. The page's grid lays the app's header,
+  scoreboard and footer out around the canvas, which stays outside Joy.
 - `server.mjs` serves the PWA and holds short-lived offer/answer rooms.
   It serves the invite QR and keeps the host polling token out of the
   invite. No simulation runs on the server. The network pilot uses no
@@ -117,11 +125,11 @@ repair, signaling, and icon assets. On Linux it also runs Chromium with two
 mobile-sized tabs playing in lockstep over WebRTC with injected delay and
 loss, touch input and offline reloading.
 
-The Roc core is the simulation; the interface around it is still the
-JavaScript in `web/`. Moving the interface to Joy is tracked in
-[PLAN.md](PLAN.md), with notes in
-[docs/plan_context/roc-joy.md](docs/plan_context/roc-joy.md), as is the
-first real-device pass.
+The simulation and lockstep core are Roc on a custom wasm platform, and the
+interface is Roc on Joy; Canvas, touch, WebRTC, pairing and the service
+worker stay in JavaScript. Notes on the port are in
+[docs/plan_context/roc-joy.md](docs/plan_context/roc-joy.md). The first
+real-device pass is tracked in [PLAN.md](PLAN.md).
 
 References: [USAA air hockey rules](https://goldstandardairhockey.com/usaa-official-rules-of-air-hockey/),
 [MDN WebRTC data channels](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Using_data_channels),

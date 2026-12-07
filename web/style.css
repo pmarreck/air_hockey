@@ -19,8 +19,15 @@ body {
     max(11px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   overscroll-behavior: none;
 }
-main { max-width: 660px; margin: auto; }
+/* The Joy root and its view root take no box of their own, so the header,
+   scoreboard and footer it renders are grid items of main beside the canvas. */
+main {
+  max-width: 660px; margin: auto; display: grid; justify-items: center; row-gap: 8px;
+  grid-template-areas: "header" "score" "table" "footer";
+}
+#ui, .ui { display: contents; }
 header {
+  grid-area: header; justify-self: stretch;
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   min-height: 48px; border-bottom: 1px solid #ffffff20; padding-bottom: 8px;
 }
@@ -36,9 +43,8 @@ button {
 }
 button:hover, button:focus-visible { background: #3c4f62; }
 button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-.arena { display: grid; justify-items: center; gap: 8px; margin-top: 8px; }
 .scoreboard {
-  display: flex; align-items: center; justify-content: center; height: 43px;
+  grid-area: score; display: flex; align-items: center; justify-content: center; height: 43px;
   width: clamp(220px, 64vw, 370px); border-radius: 5px; border: 1px solid #ffffff25;
   background: linear-gradient(#13171d,#0f1116); box-shadow: 0 4px 10px #0005;
 }
@@ -48,11 +54,11 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
 .player output { font: 800 27px/1 ui-monospace, monospace; }
 .red { color: var(--red); } .blue { color: var(--blue); }
 canvas {
-  display: block; aspect-ratio: 430 / 780; height: min(calc(100dvh - 167px), 790px);
+  grid-area: table; display: block; aspect-ratio: 430 / 780; height: min(calc(100dvh - 167px), 790px);
   max-width: 100%; min-height: 270px; object-fit: contain; touch-action: none;
   border-radius: 18px; filter: drop-shadow(0 12px 18px #0009); user-select: none;
 }
-footer { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--quiet); text-align: center; }
+footer { grid-area: footer; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--quiet); text-align: center; }
 .indicator { background: var(--blue); width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 8px #75d2f388; }
 dialog {
   width: min(calc(100vw - 36px), 395px); max-height: 86dvh; border: 1px solid #53677b;
@@ -70,8 +76,11 @@ input { width: 100%; border: 1px solid #657789; border-radius: 7px; background: 
 #connect { background: #91d8ed; color: #13232d; }
 #install-note { margin-bottom: 0; text-align: left; }
 @media (max-height: 570px) and (orientation: landscape) {
-  main { max-width: 900px; display: grid; grid-template-columns: minmax(170px, 1fr) 2fr; }
-  header { display: grid; align-content: start; justify-content: start; border: 0; }
+  main {
+    max-width: 900px; grid-template-columns: minmax(170px, 1fr) 2fr;
+    grid-template-areas: "header score" "header table" "header footer";
+  }
+  header { display: grid; align-content: start; justify-content: start; align-self: start; border: 0; }
   nav { justify-content: start; }
 }
 @media (max-width: 450px) {

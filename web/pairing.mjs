@@ -1,12 +1,5 @@
 const valid = value => /^[a-zA-Z0-9_-]{22}$/.test(value ?? '');
 
-export function inviteId(value) {
-  if (valid(value)) return value;
-  try {
-    const room = new URL(value,location.href).searchParams.get('join');
-    return valid(room) ? room : null;
-  } catch { return null; }
-}
 
 async function rpc(path, {method='GET',body,host,signal}={}) {
   const headers = {};

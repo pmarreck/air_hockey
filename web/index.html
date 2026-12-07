@@ -15,39 +15,17 @@
 </head>
 <body>
 <main>
-  <header>
-    <div class="brand"><span class="wordmark">AIR<span>HOCKEY</span></span><span id="mode">Practice</span></div>
-    <nav aria-label="Match controls">
-      <button id="practice" type="button">Practice</button>
-      <button id="host" type="button">Host</button>
-      <button id="join" type="button">Join</button>
-      <button id="install" type="button" hidden>Install</button>
-    </nav>
-  </header>
-  <section class="arena" aria-label="Air hockey game">
-    <div class="scoreboard" aria-label="Score">
-      <div class="player red"><span id="red-label">CPU</span><output id="red-score">0</output></div>
-      <div class="score-title">SCORE</div>
-      <div class="player blue"><output id="blue-score">0</output><span id="blue-label">YOU</span></div>
+  <!-- The interface (header, scoreboard, status and the pairing lobby) is the
+       Joy app in ui/app.roc. It replaces this placeholder when it mounts and
+       lays out around the table, which stays outside it. -->
+  <div id="ui">
+    <div class="ui">
+      <header><div class="brand"><span class="wordmark">AIR<span>HOCKEY</span></span></div></header>
+      <footer><span class="indicator" aria-hidden="true"></span><span id="status" role="status">Loading the table…</span></footer>
     </div>
-    <canvas id="table" aria-label="Air hockey rink. Drag on your half to move your mallet." tabindex="0"></canvas>
-    <footer><span class="indicator" aria-hidden="true"></span><span id="status" role="status">Loading the table…</span></footer>
-  </section>
-</main>
-<dialog id="lobby">
-  <form method="dialog"><button class="close" aria-label="Close pairing" value="close">×</button></form>
-  <h1 id="lobby-title">Pair a game</h1>
-  <p id="lobby-note"></p>
-  <img id="qr" width="212" height="212" alt="Scan to open this match invite" hidden>
-  <label id="invite-label" for="invite" hidden>Invite link or room code</label>
-  <input id="invite" type="url" placeholder="Paste an invite" autocomplete="off" autocapitalize="off" spellcheck="false" hidden>
-  <div class="lobby-actions">
-    <button id="copy" type="button" hidden>Copy invite</button>
-    <button id="connect" type="button" hidden>Join in browser</button>
-    <button id="install-invite" type="button" hidden>Install app</button>
   </div>
-  <p id="install-note" hidden>On iPhone, open this page in Safari and choose Share → Add to Home Screen. Then open Air Hockey and paste this invite under Join if it opens in Safari again.</p>
-</dialog>
+  <canvas id="table" aria-label="Air hockey rink. Drag on your half to move your mallet." tabindex="0"></canvas>
+</main>
 <script type="module" src="/app.mjs"></script>
 </body>
 </html>

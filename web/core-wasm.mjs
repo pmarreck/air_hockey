@@ -149,15 +149,19 @@ const STATUS = ['live', 'frozen', 'predicting', 'stalled'];
 // Mallet targets travel as integer tenths of a millimeter.
 export const quantize = ([x, y]) => [Math.round(x * 10000), Math.round(y * 10000)];
 
-async function verified(name, expected) {
+// The bytes of a file this build shipped, checked against its digest in
+// build-info.mjs (`sha256:<hex>`, or a name ending in `:<hex>`).
+export async function fetchVerified(name, expected) {
   const response = await fetch(new URL(name, import.meta.url));
   if (!response.ok) throw new Error(name + ' did not load');
   const bytes = await response.arrayBuffer();
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
     n => n.toString(16).padStart(2, '0')).join('');
-  if (!expected.endsWith(':' + digest)) throw new Error(name + ' does not match this build');
-  return WebAssembly.compile(bytes);
+  if (!expected?.endsWith(':' + digest)) throw new Error(name + ' does not match this build');
+  return bytes;
 }
+
+const verified = async (name, expected) => WebAssembly.compile(await fetchVerified(name, expected));
 
 // Fetch the core and CoreMath once, checked against this build's digests.
 let modules = null;

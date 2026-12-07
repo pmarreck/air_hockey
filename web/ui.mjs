@@ -1,0 +1,46 @@
+// The JavaScript side of the Joy interface in ui/app.roc. It mounts the app,
+// performs the effects the app asks for and reports what the game does as
+// events on the app's `air/events` subscription. The event numbers and Wire
+// fields match `decode` in ui/app.roc.
+import {defineEffect, defineSubscription, mount, WireWriter} from './joy-runtime.js';
+
+const ROLES = ['practice', 'host', 'guest'];
+
+// `handlers` performs the app's effects: play(role, room), lobby(open),
+// copy(text) resolving to whether it reached the clipboard, and install().
+export async function mountInterface({wasm, root, flags, handlers}) {
+  let emit = null;
+  const waiting = [];
+  defineSubscription('air/events', (args, host, emitter) => {
+    emit = emitter;
+    for (const event of waiting.splice(0)) emitter(event);
+    return () => { if (emit === emitter) emit = null; };
+  });
+  defineEffect('air/play', args => handlers.play(ROLES[args.u8()], args.str()));
+  defineEffect('air/lobby', args => handlers.lobby(args.bool()));
+  defineEffect('air/copy', async args => new WireWriter().bool(await handlers.copy(args.str())));
+  defineEffect('air/install', () => handlers.install());
+  await mount({wasm, root, flags});
+
+  // Events sent before the subscription starts wait for it.
+  const send = (kind, write = w => w) => {
+    const event = write(new WireWriter().u8(kind));
+    if (emit) emit(event);
+    else waiting.push(event);
+  };
+  return Object.freeze({
+    ready: () => send(1),
+    failed: message => send(2, w => w.str(message)),
+    score: ([red, blue], finished) => send(3, w => w.u64(red).u64(blue).bool(finished)),
+    invited: (url, qr) => send(4, w => w.str(url).str(qr)),
+    started: () => send(5),
+    route: (local, remote) => send(6, w => w.str(local).str(remote)),
+    waiting: stalled => send(7, w => w.bool(stalled)),
+    problem: message => send(8, w => w.str(message)),
+    status: message => send(9, w => w.str(message)),
+    connection: state => send(10, w => w.str(state)),
+    disconnected: () => send(11),
+    installOffer: available => send(12, w => w.bool(available)),
+    lobbyClosed: () => send(13),
+  });
+}

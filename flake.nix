@@ -65,6 +65,60 @@
         '';
       };
     in {
+      # The interface: a Joy app built offline against the pinned Joy and
+      # joy-html release bundles. Joy 0.35.0 pins exactly Roc 0.1.0.
+      ui = let
+        joy = pkgs.fetchurl {
+          url = "https://github.com/niclas-ahden/joy/releases/download/0.35.0/FtRCTy7CSPSdS2vLzGJPwYfcGurQfoaADXPNT8aJBBCr.tar.zst";
+          hash = "sha256-M4IqsmDSxNVnRG+aXfL/MNyRWjYdySzAW4g/L/QkysI=";
+        };
+        html = pkgs.fetchurl {
+          url = "https://github.com/niclas-ahden/joy-html/releases/download/0.18.0/6XAQypURmG12GNMHHZmjcXVGtctYy52mmPZoaUMWejRK.tar.zst";
+          hash = "sha256-6FlEAvDWaBqEcgS/vPG/HzM3AcpnvG2vYKwJgYEwbt4=";
+        };
+        # Both are Apache-2.0 without a NOTICE file; the site ships Joy's
+        # runtime and a wasm module linked with Joy's host and joy-html.
+        joyLicense = pkgs.fetchurl {
+          url = "https://raw.githubusercontent.com/niclas-ahden/joy/0.35.0/LICENSE";
+          hash = "sha256-SMDH9eoIbe2Cu+SUXT73Wz6koEWlGOHIr4pf2pOT5kQ=";
+        };
+        htmlLicense = pkgs.fetchurl {
+          url = "https://raw.githubusercontent.com/niclas-ahden/joy-html/0.18.0/LICENSE";
+          hash = "sha256-SMDH9eoIbe2Cu+SUXT73Wz6koEWlGOHIr4pf2pOT5kQ=";
+        };
+      in pkgs.stdenvNoCC.mkDerivation {
+        pname = "air-hockey-ui";
+        version = "0.1.0";
+        src = pkgs.lib.fileset.toSource { root = ./ui; fileset = ./ui; };
+        nativeBuildInputs = [ roc pkgs.zstd pkgs.gnutar ];
+        strictDeps = true;
+        dontConfigure = true;
+        buildPhase = ''
+          runHook preBuild
+          export HOME="$TMPDIR/home" XDG_CACHE_HOME="$TMPDIR/cache"
+          roc fmt --check app.roc Invite.roc
+          mkdir -p "$HOME" joy html
+          tar --zstd -xf ${joy} -C joy
+          tar --zstd -xf ${html} -C html
+          # The committed app names both packages by URL; build against the
+          # unpacked copies instead, and point the platform at the same joy-html.
+          sed -i 's|html: "https://[^"]*joy-html[^"]*"|html: "../html/main.roc"|' joy/main.roc
+          sed -i -e 's|pf: platform "https://[^"]*"|pf: platform "joy/main.roc"|' \
+                 -e 's|html: "https://[^"]*"|html: "html/main.roc"|' app.roc
+          roc check app.roc
+          roc test app.roc
+          roc build --target=wasm32 --opt=size --output=ui.wasm app.roc
+          runHook postBuild
+        '';
+        installPhase = ''
+          runHook preInstall
+          install -Dm444 ui.wasm "$out/ui.wasm"
+          install -Dm444 joy/www/runtime.js "$out/joy-runtime.js"
+          install -Dm444 ${joyLicense} "$out/licenses/joy/LICENSE"
+          install -Dm444 ${htmlLicense} "$out/licenses/joy-html/LICENSE"
+          runHook postInstall
+        '';
+      };
       inherit roc core;
       default = pkgs.stdenvNoCC.mkDerivation {
         pname = "air-hockey";
@@ -82,7 +136,8 @@
           mkdir -p "$out/bin" "$out/share/air-hockey"
           cp server.mjs "$out/share/air-hockey/"
           node scripts/package.mjs "$out/share/air-hockey/web" ${math} \
-            '${self.rev or self.dirtyRev or "source"}' '${if self ? revCount then toString self.revCount else ""}' ${core}
+            '${self.rev or self.dirtyRev or "source"}' '${if self ? revCount then toString self.revCount else ""}' ${core} \
+            ${self.packages.${system}.ui}
           makeWrapper ${pkgs.lib.getExe pkgs.nodejs} "$out/bin/air-hockey" \
             --add-flags "$out/share/air-hockey/server.mjs" --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.qrencode ]}
           runHook postInstall

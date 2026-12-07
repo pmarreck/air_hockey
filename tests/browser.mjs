@@ -135,6 +135,12 @@ try {
   assert.deepEqual(browserReplay.reference,fixture.checkpoints);
   assert.deepEqual(browserReplay.roc,fixture.checkpoints);
   assert.equal(browserReplay.mismatch,null);
+  // Closing the lobby while a table opens abandons it for practice. The
+  // dialog's own close event has to reach the Joy interface for this.
+  await host.evaluate("document.getElementById('host').click()");
+  await host.wait("document.getElementById('lobby')?.open && document.getElementById('mode').textContent==='Hosting'",'hosting lobby');
+  await host.evaluate("document.querySelector('#lobby .close').click()");
+  await host.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice' && document.getElementById('status').textContent.startsWith('Drag')",'closed lobby returns to practice');
   await host.evaluate("document.getElementById('host').click()");
   const offered=await until(()=>host.evaluate(`({
     image: document.getElementById('qr').naturalWidth, src: document.getElementById('qr').getAttribute('src'),
@@ -143,6 +149,13 @@ try {
   })`),r=>r.image&&r.invite,'QR invite');
   const invite=offered.invite;
   assert.equal(new URL(invite).origin,url);
+  // Escape abandons an opening table too, through the dialog's cancel event.
+  await guest.navigate(url);
+  await guest.wait('document.documentElement?.dataset.ready','guest startup');
+  await guest.evaluate("document.getElementById('host').click()");
+  await guest.wait("document.getElementById('lobby')?.open && document.getElementById('mode').textContent==='Hosting'",'guest hosting lobby');
+  for (const type of ['keyDown','keyUp']) await guest.cdp('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await guest.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice'",'escape returns to practice');
   await guest.navigate(invite);
   await guest.wait("document.getElementById('lobby')?.open && !document.getElementById('install-invite').hidden",'invite install path');
   assert.equal(await guest.evaluate("document.getElementById('invite').value"),invite);

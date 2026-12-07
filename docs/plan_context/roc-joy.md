@@ -55,9 +55,15 @@ pure step and the replay fixture, then the lockstep core
   The core crosses the boundary through hosted reads and writes of a fixed
   array of binary64 values, which avoids depending on Roc's record and list
   layouts in the host ABI.
-- **Interface (Roc, Joy):** lobby, scores, status and settings, driven by
-  messages from the JavaScript game loop through Joy subscriptions and
-  effects. Joy itself stays unmodified.
+- **Interface (Roc, Joy):** `ui/app.roc` and `ui/Invite.roc` own the mode,
+  scores, status text, lobby state and invite parsing. The JavaScript
+  reports events (ready, score, invite, connected, route, waiting,
+  problems, connection state, install offers, browser-made closes) on the
+  `air/events` subscription; the app answers with `air/play`, `air/lobby`,
+  `air/copy` and `air/install` effects. Joy itself stays unmodified. Its
+  root and the app's root div are `display: contents`, so `main`'s grid
+  places the app's header, scoreboard and footer around the canvas, which
+  Joy never renders or patches.
 - **JavaScript:** Canvas drawing, pointer capture, the frame loop, WebRTC,
   pairing, the service worker, and loading CoreMath and the core module.
   These stay at their current boundaries until the Roc core matches the
@@ -72,3 +78,29 @@ pure step and the replay fixture, then the lockstep core
    oracle; the compatibility ID covers the core module's bytes.
 3. The lockstep core in Roc, with the tests listed in the lockstep design.
 4. The Joy interface.
+
+## The Joy interface as built
+
+- Joy 0.35.0 and joy-html 0.18.0 are fetched by hash and built offline in
+  the `ui` derivation, which runs `roc fmt --check`, `roc check`, `roc test`
+  (the app's expects plus Joy's own) and `roc build --opt=size`. The site
+  ships `ui.wasm` (about 140 KB, 50 KB gzipped), Joy's self-contained
+  `runtime.js` as `joy-runtime.js`, and both projects' Apache-2.0 licenses,
+  which the bundles do not include. `build-info.mjs` carries the wasm's
+  digest and `web/app.mjs` checks it before mounting, as it does for the
+  core. The interface is not part of the compatibility ID.
+- `index.html` keeps a small placeholder inside the Joy root; mounting
+  clears the root and renders the app, so the placeholder shows only while
+  loading or if the interface fails to load.
+- The lobby is a modal `<dialog>`. Its `close` event runs as a later task,
+  and when an effect reopened the dialog first (an invite arriving just
+  after the person closed the lobby), Chromium never fired it. The previous
+  JavaScript interface had the same race. So the close button is an
+  ordinary click handler and Escape is caught by the dialog's `cancel`
+  event, both handled synchronously; a close the browser makes without
+  `cancel` is reported by `web/app.mjs` only if the dialog is still closed
+  when the event runs. The browser check closes the lobby with the button
+  and with Escape while a table opens; with the old form-based close the
+  first fails, and with neither handler the second fails.
+- Headless Chromium fires `beforeinstallprompt` for this installable page,
+  so Install there takes the browser's prompt path, not the instructions.
