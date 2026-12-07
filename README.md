@@ -3,7 +3,7 @@
 A touch-first air hockey prototype for two phones on shared Wi-Fi. The host
 plays the near side and shows a QR invite. There is also an offline practice
 mode against the computer. Drag anywhere on your half of the table to steer
-your mallet. The first player to seven wins. Arrow keys work on desktop when the table has focus.
+your paddle. The first player to seven wins. Arrow keys work on desktop when the table has focus.
 
 ## Run it
 

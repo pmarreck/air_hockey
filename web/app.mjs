@@ -7,13 +7,14 @@ import {createCore,fetchVerified,loadRocCore,loadRocModules} from './core-wasm.m
 import {finished,HZ,newMatch,TABLE} from './physics.mjs';
 import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
+import {steering} from './steer.mjs';
 import {table} from './table.mjs';
 import {mountInterface} from './ui.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas=$('table'), rink=table(canvas);
 const standalone=matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
-let ui, installEvent, pair, link=null, pumpTimer=0, waiting=false, pointer=null, mode='practice', side=1, ready=true;
+let ui, installEvent, pair, link=null, pumpTimer=0, waiting=false, pointer=steering(), mode='practice', side=1, ready=true;
 let state=newMatch(), input=state.mallets[1], paced=input;
 let physics, rocModules;
 let last=performance.now(), debt=0;
@@ -22,7 +23,7 @@ const scored=()=>ui?.score(state.score,finished(state));
 
 function reset(role) {
   pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
-  pointer=null; state=newMatch(); debt=0;
+  pointer=steering(); state=newMatch(); debt=0;
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
 }
@@ -146,19 +147,15 @@ document.addEventListener('close',event=>{
 },true);
 
 canvas.addEventListener('pointerdown',event=>{
-  if (pointer!==null) return;
   const point=rink.target(event.clientX,event.clientY,side);
-  if (side===1 ? point[1]<TABLE.middleY : point[1]>TABLE.middleY) return;
-  pointer=event.pointerId;
-  canvas.setPointerCapture(pointer);
+  if (!pointer.down(event.pointerId,side===1 ? point[1]>=TABLE.middleY : point[1]<=TABLE.middleY)) return;
+  canvas.setPointerCapture(event.pointerId);
   input=point;
 });
 canvas.addEventListener('pointermove',event=>{
-  if (event.pointerId===pointer) input=rink.target(event.clientX,event.clientY,side);
+  if (pointer.steers(event.pointerId)) input=rink.target(event.clientX,event.clientY,side);
 });
-for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,event=>{
-  if (event.pointerId===pointer) pointer=null;
-});
+for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,event=>pointer.up(event.pointerId));
 canvas.addEventListener('keydown',event=>{
   const move={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
   if (!move) return;

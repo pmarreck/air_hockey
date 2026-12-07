@@ -64,15 +64,16 @@ export async function launchChromium({executable=process.env.CHROMIUM,flags=[],w
       child.stdio[3].write(JSON.stringify({id,method,params,sessionId})+'\0');
     });
   }
-  // A phone-sized page with touch, running `script` before each document.
-  async function page(script='') {
+  // A page with touch, phone-sized unless `screen` says otherwise, running
+  // `script` before each document.
+  async function page(script='',{width=390,height=844,mobile=true}={}) {
     const {targetId}=await send('Target.createTarget',{url:'about:blank'});
     const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
     const cdp=(method,params)=>send(method,params,sessionId);
     await cdp('Runtime.enable');
     await cdp('Page.enable');
     await cdp('Network.enable');
-    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
     await cdp('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
     if (script) await cdp('Page.addScriptToEvaluateOnNewDocument',{source:script});
     const evaluate=async expression=>{

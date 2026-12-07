@@ -2,7 +2,9 @@ import {TABLE} from './physics.mjs';
 
 const W=430,H=780,left=31,top=31,width=368,height=718;
 const C={red:['#ff7961','#bf312d','#701d24'],blue:['#76d6ff','#237ac4','#123d66']};
-const xOf = x => left + x/TABLE.width*width;
+// Drawing units per meter across the table; discs are drawn to this scale.
+const perMeter = width/TABLE.width;
+const xOf = x => left + x*perMeter;
 const yOf = y => top + y/TABLE.length*height;
 
 function circle(ctx,x,y,r) { ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); }
@@ -61,27 +63,47 @@ function disc(ctx,x,y,r,colors,mallet) {
   circle(ctx,x,y,r*.77);
   ctx.lineWidth=1.35;ctx.strokeStyle=mallet?'#ffffff70':'#ffffff55';ctx.stroke();
   if (mallet) {
-    g=ctx.createRadialGradient(x-3,y-5,0,x,y,r*.48);
+    g=ctx.createRadialGradient(x-r*.2,y-r*.32,0,x,y,r*.48);
     g.addColorStop(0,colors[0]);g.addColorStop(1,colors[2]);
     circle(ctx,x,y,r*.48);ctx.fillStyle=g;ctx.fill();
     circle(ctx,x,y,r*.38);ctx.stroke();
   }
 }
 
+// Device pixels per drawing unit for a W by H rink fitted into `rect`, in
+// quarter steps so small layout changes do not redraw the rink. At most 4,
+// which keeps a very tall screen's canvas within memory limits.
+export function resolution(rect,pixelRatio) {
+  const fitted=Math.min(rect.width/W,rect.height/H)*pixelRatio;
+  return Math.min(4,Math.max(1,Math.ceil(fitted*4)/4));
+}
+
 export function table(canvas) {
-  canvas.width=W*2;canvas.height=H*2;
-  const ctx=canvas.getContext('2d'), back=document.createElement('canvas');
-  back.width=canvas.width;back.height=canvas.height;
-  const bg=back.getContext('2d');
-  bg.scale(2,2);rink(bg);
-  ctx.scale(2,2);
+  const ctx=canvas.getContext('2d'), back=document.createElement('canvas'), bg=back.getContext('2d');
+  // The canvas is drawn at the resolution of the space it fills, so the rink
+  // stays sharp whether it fills a phone or a desktop window's height.
+  let pixels=0, stale=true;
+  const changed=()=>{stale=true;};
+  new ResizeObserver(changed).observe(canvas);
+  addEventListener('resize',changed);
+  function fit() {
+    stale=false;
+    const next=resolution(canvas.getBoundingClientRect(),devicePixelRatio||1);
+    if (next===pixels) return;
+    pixels=next;
+    canvas.width=back.width=Math.round(W*pixels);
+    canvas.height=back.height=Math.round(H*pixels);
+    bg.setTransform(pixels,0,0,pixels,0,0);rink(bg);
+    ctx.setTransform(pixels,0,0,pixels,0,0);
+  }
   function render(state,side) {
+    if (stale) fit();
     ctx.clearRect(0,0,W,H);
     ctx.save();
     if (side===0) {ctx.translate(W,H);ctx.rotate(Math.PI);}
     ctx.drawImage(back,0,0,W,H);
-    for (const [i,p] of state.mallets.entries()) disc(ctx,xOf(p[0]),yOf(p[1]),15.5,i===0?C.red:C.blue,true);
-    disc(ctx,xOf(state.puck[0]),yOf(state.puck[1]),11.2,['#464a50','#292e34','#10161c'],false);
+    for (const [i,p] of state.mallets.entries()) disc(ctx,xOf(p[0]),yOf(p[1]),TABLE.mallet*perMeter,i===0?C.red:C.blue,true);
+    disc(ctx,xOf(state.puck[0]),yOf(state.puck[1]),TABLE.puck*perMeter,['#464a50','#292e34','#10161c'],false);
     ctx.restore();
   }
   function target(clientX,clientY,side) {

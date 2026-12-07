@@ -60,13 +60,19 @@ await mkdir(join(out,'icons'));
 for (const [name,size] of [['apple-touch-icon',180],['192',192],['512',512],['maskable',512]]) {
   await writeFile(join(out,'icons',name+'.png'),icon(size));
 }
-const assets=[
-  '/','/style.css','/app.mjs','/core.mjs','/lockstep.mjs','/physics.mjs','/protocol.mjs','/pairing.mjs','/table.mjs',
-  '/app.webmanifest','/build-info.mjs','/core-math.wasm','/core-wasm.mjs','/core.wasm',
-  '/ui.mjs','/ui.wasm','/joy-runtime.js',
-  ...(await readdir(join(out,'core-math'))).sort().map(x=>'/core-math/'+x),
-  ...(await readdir(join(out,'icons'))).sort().map(x=>'/icons/'+x),
-];
+// Every file of the site, so the offline copy cannot miss one: the page
+// itself as `/`, and all the others except the worker, which the browser
+// keeps on its own.
+async function files(directory,prefix='') {
+  const found=[];
+  for (const entry of await readdir(directory,{withFileTypes:true})) {
+    const path=prefix+entry.name;
+    if (entry.isDirectory()) found.push(...await files(join(directory,entry.name),path+'/'));
+    else found.push(path);
+  }
+  return found;
+}
+const assets=['/',...(await files(out)).filter(file=>file!=='index.html'&&file!=='service-worker.js').sort().map(file=>'/'+file)];
 const worker=join(out,'service-worker.js'), workerBytes=await readFile(worker);
 const inventory=await Promise.all(assets.map(file=>readFile(join(out,file==='/'?'index.html':file.slice(1))).then(sha)));
 const version=sha(JSON.stringify([sha(workerBytes),inventory])).slice(0,20);

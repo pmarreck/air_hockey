@@ -16,7 +16,9 @@ const media = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-
   '.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8',
   '.json':'application/json','.webmanifest':'application/manifest+json',
   '.wasm':'application/wasm','.png':'image/png','.txt':'text/plain; charset=utf-8',
-  '.c':'text/plain; charset=utf-8','.h':'text/plain; charset=utf-8','.patch':'text/plain; charset=utf-8'};
+  '.c':'text/plain; charset=utf-8','.h':'text/plain; charset=utf-8','.patch':'text/plain; charset=utf-8',
+  // License files named without an extension, such as LICENSE.
+  '':'text/plain; charset=utf-8'};
 
 function send(res,status,body,type='application/json') {
   res.writeHead(status, {'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});

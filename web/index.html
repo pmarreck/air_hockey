@@ -15,16 +15,16 @@
 </head>
 <body>
 <main>
-  <!-- The interface (header, scoreboard, status and the pairing lobby) is the
-       Joy app in ui/app.roc. It replaces this placeholder when it mounts and
-       lays out around the table, which stays outside it. -->
+  <!-- The interface (controls, scoreboard, status and the pairing lobby) is
+       the Joy app in ui/app.roc. It replaces this placeholder when it mounts
+       and lays out around the table, which stays outside it. -->
   <div id="ui">
     <div class="ui">
-      <header><div class="brand"><span class="wordmark">AIR<span>HOCKEY</span></span></div></header>
+      <aside class="controls"><div class="brand"><span class="wordmark">AIR<span>HOCKEY</span></span></div></aside>
       <footer><span class="indicator" aria-hidden="true"></span><span id="status" role="status">Loading the table…</span></footer>
     </div>
   </div>
-  <canvas id="table" aria-label="Air hockey rink. Drag on your half to move your mallet." tabindex="0"></canvas>
+  <canvas id="table" aria-label="Air hockey rink. Drag on your half to move your paddle." tabindex="0"></canvas>
 </main>
 <script type="module" src="/app.mjs"></script>
 </body>

@@ -122,7 +122,9 @@ try {
   assert.ok(footerBottom<=844,'connection status fits below the table');
   await guest.cdp('Page.bringToFront');
   await guest.evaluate('new Promise(requestAnimationFrame)');
-  const sample=await guest.evaluate("(function(){const c=document.getElementById('table').getContext('2d');return [130,37].map(x=>Array.from(c.getImageData(x,430,1,1).data));})()");
+  // Two points of the drawn rink, in its 430 by 780 drawing units: the playing
+  // surface and the dark rail beside it, at whatever resolution it was drawn.
+  const sample=await guest.evaluate("(function(){const canvas=document.getElementById('table'),c=canvas.getContext('2d'),k=canvas.width/430;return [65,18.5].map(x=>Array.from(c.getImageData(Math.round(x*k),Math.round(215*k),1,1).data));})()");
   assert.ok(sample[0][0]>170&&sample[0][3]===255&&sample[1][0]<150&&sample[1][3]===255,JSON.stringify(sample));
   if(process.env.AH_BROWSER_SCREENSHOT) {
     const image=await guest.cdp('Page.captureScreenshot',{format:'png'});

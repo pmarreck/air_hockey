@@ -10,7 +10,7 @@ app [Model, Msg, init, subscriptions, update, view] {
 ## `air/lobby`, `air/copy` and `air/install` effects. Every value crosses as
 ## Wire bytes; web/ui.mjs has the JavaScript side.
 
-import html.Html exposing [button, dialog, div, element, footer, h1, header, img, input, label, nav, p, span, text]
+import html.Html exposing [button, dialog, div, element, footer, h1, img, input, label, nav, p, span, text]
 import html.Attribute exposing [alt, aria, attribute, autocapitalize, autocomplete, class, data, disabled, for_, height, hidden, id, on, on_click, on_input, placeholder, role, src, type, value, width]
 import pf.Effect
 import pf.Sub
@@ -41,9 +41,14 @@ Model : {
 	can_prompt : Bool,
 	install_button : Bool,
 	connected : Bool,
+
+	## Whether the match controls are open on a narrow screen, where they
+	## hide behind a menu button. Wider screens always show them.
+	menu_open : Bool,
 }
 
 Msg : [
+	MenuClicked,
 	PracticeClicked,
 	HostClicked,
 	JoinClicked,
@@ -74,7 +79,7 @@ Event : [
 ]
 
 helps : Str
-helps = "Drag on your half to move your mallet."
+helps = "Drag on your half to move your paddle."
 
 ## Flags are three lines: "1" when running as an installed app, the page's
 ## origin, and its URL, which may carry an invite.
@@ -100,6 +105,7 @@ init = |flags| {
 			can_prompt: Bool.False,
 			install_button: !standalone,
 			connected: Bool.False,
+			menu_open: Bool.False,
 		},
 		[],
 	)
@@ -108,10 +114,11 @@ init = |flags| {
 update : Model, Msg -> (Model, List(Effect(Msg)))
 update = |model, msg|
 	match msg {
-		PracticeClicked => practice(model)
-		HostClicked => start(model, Hosting, "")
-		JoinClicked => (prepare_join(model, ""), [show_lobby(Bool.True)])
-		InstallClicked => install(model)
+		MenuClicked => ({ ..model, menu_open: !model.menu_open }, [])
+		PracticeClicked => practice(menu_closed(model))
+		HostClicked => start(menu_closed(model), Hosting, "")
+		JoinClicked => (prepare_join(menu_closed(model), ""), [show_lobby(Bool.True)])
+		InstallClicked => install(menu_closed(model))
 		ConnectClicked =>
 			match Invite.room(model.invite) {
 				Ok(room) => start(model, Guest, room)
@@ -331,6 +338,10 @@ lobby_closed = |model| {
 	if (!model.connected and model.mode != Practice) practice(closed) else (closed, [])
 }
 
+## Choosing a control closes the menu it was in.
+menu_closed : Model -> Model
+menu_closed = |model| { ..model, menu_open: Bool.False }
+
 with_note : Model, Str -> Model
 with_note = |model, note| { ..model, lobby: { ..model.lobby, note } }
 
@@ -357,8 +368,10 @@ prompt_install = Effect.send("air/install", [])
 subscriptions : Model -> List(Sub(Msg))
 subscriptions = |_| [Sub.listen("air/events", [], |bytes| Event(bytes))]
 
-## The header, scoreboard, status line and lobby. The page's CSS lays these
-## out around the table canvas, which stays outside this app.
+## The controls, scoreboard, status line and lobby. The page's CSS lays these
+## out around the table canvas, which stays outside this app: beside the
+## table when the screen has room, and in a slim bar above it otherwise, with
+## the match controls behind a menu button.
 view : Model -> Html(Msg)
 view = |model| {
 	shows = |part| model.lobby.parts.contains(part)
@@ -378,15 +391,26 @@ view = |model| {
 	status_attributes = [id("status"), role("status")].concat(if (model.route == "") [] else [data("route", model.route)])
 	qr_attributes = [id("qr"), width(212), height(212), alt("Scan to open this match invite"), hidden(!shows(Qr))]
 		.concat(if (model.qr == "") [] else [src(model.qr)])
+	red = div([class("player red")], [span([id("red-label")], [text(red_label)]), element("output", [id("red-score")], [text(model.red.to_str())])])
+	blue = div([class("player blue")], [span([id("blue-label")], [text(blue_label)]), element("output", [id("blue-score")], [text(model.blue.to_str())])])
+	# Each player sees their own end of the table at the bottom: the guest's
+	# view is turned around. The scoreboard follows, with the opponent's
+	# score at the far end.
+	(far, near) = if (model.mode == Guest) (blue, red) else (red, blue)
 	div(
 		[class("ui")],
 		[
-			header(
-				[],
+			element(
+				"aside",
+				[class("controls")],
 				[
 					div([class("brand")], [span([class("wordmark")], [text("AIR"), span([], [text("HOCKEY")])]), span([id("mode")], [text(mode_name)])]),
+					button(
+						[id("menu"), type("button"), aria("expanded", if (model.menu_open) "true" else "false"), aria("controls", "match-controls"), on_click(MenuClicked)],
+						[text("Menu")],
+					),
 					nav(
-						[aria("label", "Match controls")],
+						[id("match-controls"), class(if (model.menu_open) "open" else "closed"), aria("label", "Match controls")],
 						[
 							button([id("practice"), type("button"), disabled(idle), on_click(PracticeClicked)], [text("Practice")]),
 							button([id("host"), type("button"), disabled(idle), on_click(HostClicked)], [text("Host")]),
@@ -399,9 +423,9 @@ view = |model| {
 			div(
 				[class("scoreboard"), aria("label", "Score")],
 				[
-					div([class("player red")], [span([id("red-label")], [text(red_label)]), element("output", [id("red-score")], [text(model.red.to_str())])]),
+					div([class("far")], [far]),
 					div([class("score-title")], [text("SCORE")]),
-					div([class("player blue")], [element("output", [id("blue-score")], [text(model.blue.to_str())]), span([id("blue-label")], [text(blue_label)])]),
+					div([class("near")], [near]),
 				],
 			),
 			footer([], [span([class("indicator"), aria("hidden", "true")], []), span(status_attributes, [text(model.status)])]),
@@ -533,4 +557,12 @@ expect {
 	(hosting, _) = update(update(fresh("0\no\nu"), event(ready)).0, HostClicked)
 	(closed, effects) = update(hosting, event(Wire.writer({}).u8(13).done()))
 	closed.mode == Practice and !closed.lobby.open and effect_ids(effects) == ["air/play", "air/lobby"]
+}
+
+expect {
+	# On a narrow screen the controls open from a menu, and choosing one closes it.
+	(opened, none) = update(update(fresh("0\no\nu"), event(ready)).0, MenuClicked)
+	(hosting, _) = update(opened, HostClicked)
+	(closed, _) = update(opened, MenuClicked)
+	opened.menu_open and none.len() == 0 and !hosting.menu_open and hosting.mode == Hosting and !closed.menu_open
 }

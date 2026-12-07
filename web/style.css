@@ -6,60 +6,130 @@
   --quiet: #aab8c7;
   --red: #fc7666;
   --blue: #75d2f3;
+  --top: max(10px, env(safe-area-inset-top));
+  --bottom: max(10px, env(safe-area-inset-bottom));
+  --left: max(12px, env(safe-area-inset-left));
+  --right: max(12px, env(safe-area-inset-right));
+  /* The screen height the table may fill, and the width that gives the
+     430 by 780 rink web/table.mjs draws. */
+  --table-height: calc(100dvh - var(--top) - var(--bottom));
+  --table-width: calc(var(--table-height) * 430 / 780);
   font: 15px system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
   margin: 0;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
   background: radial-gradient(ellipse at 50% 35%, #293745 0, var(--background) 63%);
   color: var(--text);
-  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
-    max(11px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  padding: var(--top) var(--right) var(--bottom) var(--left);
   overscroll-behavior: none;
+  /* A long press selects text or opens a callout on a phone, which steals
+     the touch steering a paddle. Only text fields stay selectable. */
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
-/* The Joy root and its view root take no box of their own, so the header,
+input { -webkit-user-select: text; user-select: text; }
+/* The Joy root and its view root take no box of their own, so the controls,
    scoreboard and footer it renders are grid items of main beside the canvas. */
-main {
-  max-width: 660px; margin: auto; display: grid; justify-items: center; row-gap: 8px;
-  grid-template-areas: "header" "score" "table" "footer";
-}
 #ui, .ui { display: contents; }
-header {
-  grid-area: header; justify-self: stretch;
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  min-height: 48px; border-bottom: 1px solid #ffffff20; padding-bottom: 8px;
+
+/* Narrow screens, such as a phone held upright, have no room beside the
+   table. A slim bar above it holds the brand, the score and a menu button
+   that opens the match controls; the table takes the rest of the height. */
+main {
+  position: relative; height: 100%; display: grid; gap: 6px 10px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "brand score menu" "table table table" "status status status";
 }
-.brand { display: grid; gap: 2px; }
+.controls { display: contents; }
+.brand { grid-area: brand; display: grid; gap: 2px; align-self: center; }
 .wordmark { font: italic 900 clamp(16px, 5vw, 23px)/1 system-ui, sans-serif; letter-spacing: -.065em; }
 .wordmark span { color: var(--red); }
 #mode { color: var(--quiet); font-size: 11px; letter-spacing: .07em; }
-nav { display: flex; gap: 4px; flex-wrap: wrap; justify-content: end; }
+#menu { grid-area: menu; align-self: center; }
+nav { display: grid; gap: 6px; }
+nav.closed { display: none; }
+nav.open {
+  position: absolute; z-index: 2; top: 50px; right: 0; min-width: 170px; padding: 10px;
+  border: 1px solid #53677b; border-radius: 12px; background: var(--panel); box-shadow: 0 16px 40px #000a;
+}
 button {
   border: 1px solid #9aabc044; color: var(--text); background: #263443;
-  border-radius: 8px; padding: 0 10px; min-height: 40px; font: 650 13px system-ui;
+  border-radius: 8px; padding: 0 12px; min-height: 42px; font: 650 14px system-ui;
   cursor: pointer; touch-action: manipulation;
 }
 button:hover, button:focus-visible { background: #3c4f62; }
 button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .scoreboard {
-  grid-area: score; display: flex; align-items: center; justify-content: center; height: 43px;
-  width: clamp(220px, 64vw, 370px); border-radius: 5px; border: 1px solid #ffffff25;
+  grid-area: score; justify-self: center; align-self: center;
+  display: flex; align-items: center; gap: 10px; padding: 4px 12px;
+  border-radius: 6px; border: 1px solid #ffffff25;
   background: linear-gradient(#13171d,#0f1116); box-shadow: 0 4px 10px #0005;
 }
-.player { display: flex; flex: 1; align-items: center; justify-content: center; gap: 10px; }
+.player { display: flex; align-items: center; gap: 8px; }
+.near .player { flex-direction: row-reverse; }
 .player span, .score-title { font: 700 10px ui-monospace, monospace; letter-spacing: .12em; }
-.score-title { color: #a9a69e; font-size: 9px; border-inline: 1px solid #ffffff23; padding: 0 11px; }
-.player output { font: 800 27px/1 ui-monospace, monospace; }
+.score-title { color: #a9a69e; font-size: 9px; text-align: center; }
+.player output { font: 800 24px/1 ui-monospace, monospace; }
 .red { color: var(--red); } .blue { color: var(--blue); }
 canvas {
-  grid-area: table; display: block; aspect-ratio: 430 / 780; height: min(calc(100dvh - 167px), 790px);
-  max-width: 100%; min-height: 270px; object-fit: contain; touch-action: none;
-  border-radius: 18px; filter: drop-shadow(0 12px 18px #0009); user-select: none;
+  grid-area: table; display: block; width: 100%; height: 100%; min-height: 0;
+  object-fit: contain; touch-action: none; filter: drop-shadow(0 12px 18px #0009); user-select: none;
 }
-footer { grid-area: footer; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--quiet); text-align: center; }
-.indicator { background: var(--blue); width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 8px #75d2f388; }
+footer {
+  grid-area: status; display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-size: 12px; color: var(--quiet); text-align: center;
+}
+.indicator { flex: none; background: var(--blue); width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 8px #75d2f388; }
+
+/* Room for one column beside the table, such as a tablet held upright: the
+   table fills the height, with the controls, score and status beside it. */
+@media (min-aspect-ratio: 3/4) and (min-width: 560px) {
+  main {
+    grid-template-columns: auto minmax(150px, 1fr); grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "table controls" "table score" "table status"; gap: 18px clamp(14px, 3vw, 36px);
+  }
+  canvas { width: min(var(--table-width), calc(100vw - var(--left) - var(--right) - 200px)); }
+  .controls { grid-area: controls; display: grid; gap: 14px; align-content: start; justify-items: start; }
+  .brand, #menu { grid-area: auto; }
+  #menu { display: none; }
+  nav.closed, nav.open { display: grid; position: static; min-width: 150px; padding: 0; border: 0; background: none; box-shadow: none; }
+  .scoreboard {
+    justify-self: start; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 18px; min-width: 150px;
+  }
+  .near .player { flex-direction: row; }
+  .player { justify-content: space-between; }
+  .player output { font-size: 34px; }
+  footer { align-self: end; justify-content: start; text-align: left; }
+}
+
+/* Room on both sides, such as a desktop window or a phone turned sideways:
+   the table fills the height between the controls and the scoreboard. The
+   scoreboard runs the table's length, the opponent's score at the far end. */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) {
+  main {
+    grid-template-columns: minmax(140px, 1fr) auto minmax(140px, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: "controls table score" "status table score";
+  }
+  canvas { width: min(var(--table-width), calc(100vw - var(--left) - var(--right) - 330px)); }
+  .controls { justify-self: end; justify-items: end; text-align: right; }
+  .wordmark { font-size: clamp(22px, 3.2vh, 40px); }
+  nav.closed, nav.open { justify-items: stretch; }
+  footer { justify-self: end; max-width: 260px; text-align: right; justify-content: end; }
+  .scoreboard { align-self: stretch; justify-content: space-between; padding: 18px 20px; }
+  .player { flex-direction: column; align-items: center; gap: 6px; }
+  .near .player { flex-direction: column-reverse; }
+  .player output { font-size: clamp(30px, 6vh, 56px); }
+}
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 430px) {
+  nav.closed, nav.open { grid-template-columns: 1fr 1fr; }
+  .controls { gap: 8px; }
+}
+
 dialog {
   width: min(calc(100vw - 36px), 395px); max-height: 86dvh; border: 1px solid #53677b;
   border-radius: 13px; padding: 21px; color: var(--text); background: var(--panel); text-align: center;
@@ -75,18 +145,3 @@ input { width: 100%; border: 1px solid #657789; border-radius: 7px; background: 
 .lobby-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 #connect { background: #91d8ed; color: #13232d; }
 #install-note { margin-bottom: 0; text-align: left; }
-@media (max-height: 570px) and (orientation: landscape) {
-  main {
-    max-width: 900px; grid-template-columns: minmax(170px, 1fr) 2fr;
-    grid-template-areas: "header score" "header table" "header footer";
-  }
-  header { display: grid; align-content: start; justify-content: start; align-self: start; border: 0; }
-  nav { justify-content: start; }
-}
-@media (max-width: 450px) {
-  nav { gap: 3px; }
-  nav button { padding-inline: 7px; font-size: 12px; }
-}
-@media (max-width: 359px) and (orientation: portrait) {
-  canvas { height: min(calc(100dvh - 210px), 790px); }
-}
