@@ -4,8 +4,10 @@
 # `./serve-tailnet --stop` takes it down. Requires Linux, systemd and Tailscale.
 set -eu
 CDPATH= cd "$(dirname "$0")"
-if [ "${1:-}" = --stop ]; then
-  exec nix run .#serve-tailnet -- --stop
+# Any arguments (--stop, --help, or a built site) go to the helper, which
+# checks them before touching the machine.
+if [ $# -gt 0 ]; then
+  exec nix run .#serve-tailnet -- "$@"
 fi
 mkdir -p .local
 # The out-link is a garbage-collector root for the build the service runs.

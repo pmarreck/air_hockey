@@ -83,6 +83,20 @@ test('refuses Funnel-capable ports before calling tailscale', async () => {
   }
 });
 
+test('checks its arguments before calling anything', async () => {
+  // Regression: `./serve-tailnet --help` redeployed the site.
+  const box = await sandbox(proxyEntry(9090));
+  const help = await box.run(['--help'], {active: true});
+  assert.equal(help.code, 0, help.stderr);
+  assert.deepEqual(help.calls, []);
+  for (const args of [['--bogus'], [], [box.site, '--stop'], [box.site + '-missing']]) {
+    const result = await box.run(args, {active: true});
+    assert.equal(result.code, 2, `${JSON.stringify(args)}: ${result.stderr}`);
+    assert.match(result.stderr, /usage:/);
+    assert.deepEqual(result.calls, [], JSON.stringify(args));
+  }
+});
+
 test('leaves a look-alike proxy it did not record untouched', async () => {
   // Regression: another service used the same port-for-port layout, and the
   // helper treated its serve entry as its own and then removed it on --stop.

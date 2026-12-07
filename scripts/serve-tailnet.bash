@@ -6,6 +6,7 @@
 #
 # Usage: air-hockey-serve-tailnet SITE   (SITE is a built air-hockey output)
 #        air-hockey-serve-tailnet --stop
+#        air-hockey-serve-tailnet --help
 #
 # The server listens on 127.0.0.1 and Tailscale serves the same port number on
 # the tailnet. Funnel can only open ports 443, 8443 and 10000, and this script
@@ -19,12 +20,24 @@
 # tailscale, systemctl and systemd-run come from the host on purpose: they
 # must match the daemons already running there.
 
-usage='usage: air-hockey-serve-tailnet SITE | --stop'
+usage='usage: air-hockey-serve-tailnet SITE | --stop | --help'
 port=${AH_TAILNET_PORT:-9090}
 unit=air-hockey-tailnet
 local_url="http://127.0.0.1:$port"
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/air-hockey
 state=$state_dir/tailnet-port
+
+# Check the arguments before calling anything on the machine.
+case $# in
+  1) ;;
+  *) echo "$usage" >&2; exit 2 ;;
+esac
+case $1 in
+  -h|--help) echo "$usage"; exit 0 ;;
+  --stop) ;;
+  -*) echo "Unknown option $1. $usage" >&2; exit 2 ;;
+  *) [ -x "$1/bin/air-hockey" ] || { echo "$1 is not a built air-hockey output. $usage" >&2; exit 2; } ;;
+esac
 
 case $port in
   443|8443|10000)
@@ -34,7 +47,6 @@ case $port in
     echo "AH_TAILNET_PORT must be a port number." >&2
     exit 2 ;;
 esac
-[ $# -eq 1 ] || { echo "$usage" >&2; exit 2; }
 
 recorded=
 if [ -f "$state" ]; then recorded=$(cat "$state"); fi
@@ -75,7 +87,6 @@ if [ "$1" = --stop ]; then
 fi
 
 site=$1
-[ -x "$site/bin/air-hockey" ] || { echo "$site is not a built air-hockey output. $usage" >&2; exit 2; }
 name=$(tailscale status --json | jq -er '.Self.DNSName | rtrimstr(".")')
 origin="https://$name:$port"
 
