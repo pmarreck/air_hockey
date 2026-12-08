@@ -80,7 +80,7 @@ try {
 
   // Turned off, the speaker goes quiet and stays quiet.
   await page.evaluate("document.getElementById('sound').click()");
-  await page.wait("document.getElementById('sound').getAttribute('aria-pressed')==='false'", 'sound off');
+  await page.wait("document.getElementById('sound').getAttribute('aria-checked')==='false'", 'sound off');
   await pause(700);
   const quiet = performance.now();
   await pause(2500);

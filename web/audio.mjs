@@ -200,6 +200,9 @@ export function tableAudio(on) {
       else context.suspend().catch(() => {});
     },
     heard: () => heard,
+    // Whether sound is on but the browser has not let it play yet, as before
+    // the first touch or after the page was away.
+    held: () => enabled && typeof AudioContext === 'function' && !running(),
     // How hard the table's blower runs, from 0 to 1, as the state has it.
     air(level) {
       if (level === air) return;

@@ -90,17 +90,30 @@ try {
   await page.wait("Number(document.documentElement.dataset.heard)>0",'the puck is heard after a click',20000);
   assert.equal(await page.evaluate('navigator.audioSession.type'),'playback','sound plays through an iPhone\'s silent switch');
   // Turned off, the table goes quiet and stays quiet.
-  assert.equal(await page.evaluate("document.getElementById('sound').getAttribute('aria-pressed')"),'true');
+  assert.equal(await page.evaluate("document.getElementById('sound').getAttribute('aria-checked')"),'true');
   await page.evaluate("document.getElementById('sound').click()");
-  await page.wait("document.getElementById('sound').getAttribute('aria-pressed')==='false'",'sound off');
+  await page.wait("document.getElementById('sound').getAttribute('aria-checked')==='false'",'sound off');
   const quiet=Number(await page.evaluate('document.documentElement.dataset.heard'));
   await page.evaluate('new Promise(resolve=>setTimeout(resolve,4000))');
   assert.equal(Number(await page.evaluate('document.documentElement.dataset.heard')),quiet,'nothing is heard while sound is off');
   await page.cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
   assert.equal(await page.evaluate("localStorage.getItem('air-hockey-sound')"),'off','the choice is kept on this device');
   assert.equal(await page.evaluate('navigator.audioSession.type'),'auto','sound off gives the audio session back');
+  // Opened again with sound on, the page is silent until the first press. A
+  // first press on the sound switch, which says on, is for hearing the sound:
+  // it lets the sound play rather than turning it off.
+  await page.evaluate("localStorage.setItem('air-hockey-sound','on')");
+  await page.navigate(url);
+  await page.wait("document.documentElement?.dataset.ready && !document.getElementById('host').disabled && document.getElementById('sound').getAttribute('aria-checked')==='true'",'reopened with sound on');
+  await page.evaluate("Object.defineProperty(navigator,'audioSession',{value:{type:'auto'},configurable:true})");
+  const sound=await page.evaluate("document.getElementById('sound').getBoundingClientRect().toJSON()");
+  for (const type of ['mousePressed','mouseReleased']) await page.cdp('Input.dispatchMouseEvent',{type,x:sound.x+sound.width/2,y:sound.y+sound.height/2,button:'left',clickCount:1});
+  await page.cdp('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
+  await page.wait("Number(document.documentElement.dataset.heard)>0",'the puck is heard after a first press on the sound switch',20000);
+  await page.cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
+  assert.deepEqual(await page.evaluate("[document.getElementById('sound').getAttribute('aria-checked'),localStorage.getItem('air-hockey-sound'),navigator.audioSession.type]"),['true','on','playback'],'sound stays on');
   assert.deepEqual(chromium.errors,[]);
-  console.log('Chromium audio: each table sound is audible, unclipped and dies away, louder for harder hits and placed left to right, the blower spinning down with the air; the game is silent until the first click, then heard through an iPhone\'s silent switch, and quiet once sound is turned off');
+  console.log('Chromium audio: each table sound is audible, unclipped and dies away, louder for harder hits and placed left to right, the blower spinning down with the air; the game is silent until the first click, then heard through an iPhone\'s silent switch, quiet once sound is turned off, and heard after a first press on the sound switch');
 } finally {
   await chromium.close();
   await new Promise(done=>server.close(done));

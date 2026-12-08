@@ -30,7 +30,13 @@ let cpu=null;
 const SOUND_KEY='air-hockey-sound';
 const audio=tableAudio((()=>{ try { return localStorage.getItem(SOUND_KEY)!=='off'; } catch { return true; } })());
 // Browsers allow sound once the player touches, clicks or presses a key.
-for (const type of ['pointerdown','touchend','keydown']) addEventListener(type,()=>audio.gesture(),{capture:true,passive:true});
+// A press on the sound switch while sound is on but held back is for
+// hearing it: its click lets the sound play and keeps the switch on, rather
+// than turning sound off. That press leaves the unlocking to its click, so
+// the click sees the sound as it was when the press began.
+const onSound=event=>event.target instanceof Element && event.target.closest('#sound');
+for (const type of ['pointerdown','touchend','keydown']) addEventListener(type,event=>{ if (!onSound(event)) audio.gesture(); },{capture:true,passive:true});
+addEventListener('click',event=>{ if (onSound(event) && audio.held()) { event.stopPropagation(); audio.gesture(); } },true);
 addEventListener('visibilitychange',()=>audio.shown(!document.hidden));
 let heardShown=0;
 // Which side the table and the controls take, kept on this device and

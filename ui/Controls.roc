@@ -70,7 +70,7 @@ Controls :: [].{
 						button([id("help"), type("button"), aria("haspopup", "dialog"), on_click(on.help)], [text("Help")]),
 						button([id("practice"), type("button"), disabled(shown.idle), on_click(on.practice)], [text("Practice")]),
 						div([class("levels"), role("group"), aria("label", "“HI” level"), hidden(!shown.practice)], [span([class("levels-title")], [text("“HI” level")])].concat(levels)),
-						button([id("sound"), type("button"), pressed(shown.sound), on_click(on.sound)], [text(if (shown.sound) "Sound on" else "Sound off")]),
+						button([id("sound"), type("button"), role("switch"), aria("checked", if (shown.sound) "true" else "false"), on_click(on.sound)], [span([class("switch"), aria("hidden", "true")], []), text("Sound")]),
 						button([id("swap"), type("button"), pressed(shown.swapped), on_click(on.swap)], [text("Swap sides")]),
 						button([id("host"), type("button"), disabled(shown.idle), on_click(on.host)], [text("Host")]),
 						button([id("join"), type("button"), disabled(shown.idle), on_click(on.join)], [text("Join")]),

@@ -83,17 +83,17 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
 .score-title { color: #a9a69e; font-size: 9px; text-align: center; }
 .player output { font: 800 24px/1 ui-monospace, monospace; }
 .red { color: var(--red); } .blue { color: var(--blue); }
-/* The air switch: a sliding toggle, lit while the air is on. */
-#air { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-#air .switch {
+/* The air and sound switches: sliding toggles, lit while on. */
+#air, #sound { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+#air .switch, #sound .switch {
   position: relative; width: 30px; height: 16px; border-radius: 8px; background: #3a4654; transition: background .2s;
 }
-#air .switch::after {
+#air .switch::after, #sound .switch::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
   background: #c9d3dd; transition: transform .2s;
 }
-#air[aria-checked="true"] .switch { background: #3f9fc0; }
-#air[aria-checked="true"] .switch::after { transform: translateX(14px); background: #fff; }
+#air[aria-checked="true"] .switch, #sound[aria-checked="true"] .switch { background: #3f9fc0; }
+#air[aria-checked="true"] .switch::after, #sound[aria-checked="true"] .switch::after { transform: translateX(14px); background: #fff; }
 /* Outside of play the scoreboard opens a note, a card over the page. */
 .scoreboard[role="button"] { cursor: pointer; }
 .note, .sheet { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: #0009; }

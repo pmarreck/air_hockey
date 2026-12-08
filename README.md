@@ -169,7 +169,8 @@ Mechatron Prime runs too:
 - an installed copy updating itself to a newly served build;
 - two pages pairing by camera alone, through Chromium's fake camera;
 - each sound audible, unclipped, louder for harder hits and placed left to
-  right, and the game silent until the first click and once sound is off;
+  right, and the game silent until the first click and once sound is off; a
+  first press on **Sound** plays the sound rather than turning it off;
 - the game's sound recorded from a virtual speaker (a PulseAudio null sink):
   silent before the first click, heard after it without clipping, and
   silent again once sound is off;
