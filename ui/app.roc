@@ -16,6 +16,7 @@ import pf.Effect
 import pf.Sub
 import pf.Wire
 import Events
+import Commands
 import Invite
 import Lobby
 import Opponent
@@ -87,8 +88,16 @@ init = |flags| {
 	)
 }
 
+## Every message goes through `change`. The page's lobby dialog then follows
+## the lobby's `open`, from here alone (see Commands.lobby).
 update : Model, Msg -> (Model, List(Effect(Msg)))
-update = |model, msg|
+update = |model, msg| {
+	(next, effects) = change(model, msg)
+	(next, effects.concat(Commands.lobby(model.lobby, next.lobby)))
+}
+
+change : Model, Msg -> (Model, List(Effect(Msg)))
+change = |model, msg|
 	match msg {
 		MenuClicked => ({ ..model, menu_open: !model.menu_open }, [])
 		UpdateClicked => ({ ..menu_closed(model), update: Checking }, [Updates.check({})])
@@ -102,17 +111,17 @@ update = |model, msg|
 		HelpToggled(open) => Play.help(menu_closed(model), open)
 		PauseClicked => Play.pause(menu_closed(model))
 		HostClicked => start(menu_closed(model), Hosting, "")
-		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [show_lobby(Bool.True)])
+		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [])
 		InstallClicked => install(menu_closed(model))
 		ConnectClicked => submit(model, model.pasted)
 		ScanClicked =>
 			if model.scanning {
-				({ ..model, scanning: Bool.False }, [scan(Bool.False)])
+				({ ..model, scanning: Bool.False }, [Commands.scan(Bool.False)])
 			} else {
-				({ ..with_note(model, "Point the camera at the code."), scanning: Bool.True }, [scan(Bool.True)])
+				({ ..with_note(model, "Point the camera at the code."), scanning: Bool.True }, [Commands.scan(Bool.True)])
 			}
 
-		CopyClicked => (model, [copy(model.invite)])
+		CopyClicked => (model, [Commands.copy(model.invite)])
 		Copied(reply) => (if (copied(reply)) with_note(model, "Copied.") else model, [])
 		CodeTyped(pasted) => ({ ..model, pasted }, [])
 		LobbyClosed => lobby_closed(model)
@@ -129,7 +138,7 @@ submit : Model, Str -> (Model, List(Effect(Msg)))
 submit = |model, pasted|
 	if model.mode == Hosting {
 		match Invite.reply(pasted) {
-			Ok(code) => ({ ..with_note(model, "Connecting…"), pasted }, [accept(code)])
+			Ok(code) => ({ ..with_note(model, "Connecting…"), pasted }, [Commands.accept(code)])
 			Err(_) => ({ ..with_note(model, "Scan or paste the reply the joining player shows."), pasted }, [])
 		}
 	} else {
@@ -147,9 +156,9 @@ apply = |model, event|
 			if model.opened_offer != "" and model.standalone {
 				start(loaded, Guest, model.opened_offer)
 			} else if model.opened_offer != "" {
-				({ ..loaded, lobby: Lobby.invited, pasted: model.opened_link, invite: model.opened_link }, [show_lobby(Bool.True)])
+				({ ..loaded, lobby: Lobby.invited, pasted: model.opened_link, invite: model.opened_link }, [])
 			} else if model.opened_reply != "" {
-				({ ..loaded, lobby: Lobby.reply_landing, invite: model.opened_link }, [show_lobby(Bool.True)])
+				({ ..loaded, lobby: Lobby.reply_landing, invite: model.opened_link }, [])
 			} else {
 				(loaded, [])
 			}
@@ -168,7 +177,7 @@ apply = |model, event|
 
 		Invited(url, qr) =>
 			if model.mode == Hosting and !model.connected {
-				({ ..model, invite: url, qr, pasted: "", lobby: Lobby.invite_ready, status: "Waiting for the other player…" }, [show_lobby(Bool.True)])
+				({ ..model, invite: url, qr, pasted: "", lobby: Lobby.invite_ready, status: "Waiting for the other player…" }, [])
 			} else {
 				(model, [])
 			}
@@ -177,13 +186,13 @@ apply = |model, event|
 		Air(on) => (Play.aired(model, on), [])
 		Replied(url, qr) =>
 			if model.mode == Guest and !model.connected {
-				({ ..model, invite: url, qr, lobby: Lobby.reply_ready, status: "Waiting for the host to take your reply…" }, [show_lobby(Bool.True)])
+				({ ..model, invite: url, qr, lobby: Lobby.reply_ready, status: "Waiting for the host to take your reply…" }, [])
 			} else {
 				(model, [])
 			}
 
 		Scanned(code) => submit({ ..model, scanning: Bool.False }, code)
-		Started => ({ ..model, connected: Bool.True, scanning: Bool.False, note: Bool.False, status: "Connected · ${helps}", lobby: { ..model.lobby, open: Bool.False } }, [show_lobby(Bool.False)])
+		Started => ({ ..model, connected: Bool.True, scanning: Bool.False, note: Bool.False, status: "Connected · ${helps}", lobby: { ..model.lobby, open: Bool.False } }, [])
 		Route(local, remote) =>
 			if model.connected {
 				routed = { ..model, route: "${local}/${remote}" }
@@ -240,46 +249,45 @@ reset : Model, Mode -> Model
 reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False, over: Bool.False, note: Bool.False, air: Bool.True, air_flipped: Bool.False }
 
 practice : Model -> (Model, List(Effect(Msg)))
-practice = |model| ({ ..reset(model, Practice), status: helps, lobby: { ..model.lobby, open: Bool.False } }, [play(Practice, ""), show_lobby(Bool.False)])
+practice = |model| ({ ..reset(model, Practice), status: helps, lobby: { ..model.lobby, open: Bool.False } }, [Commands.play(Practice, "")])
 
 ## Host, or join the invite `code` as the guest.
 start : Model, Mode, Str -> (Model, List(Effect(Msg)))
 start = |model, mode, code| {
 	hosting = mode == Hosting
 	lobby = if (hosting) Lobby.hosting else Lobby.joining
-	({ ..reset(model, mode), lobby, status: if (hosting) "Opening a table…" else "Joining the table…" }, [play(mode, code), show_lobby(Bool.True)])
+	({ ..reset(model, mode), lobby, status: if (hosting) "Opening a table…" else "Joining the table…" }, [Commands.play(mode, code)])
 }
 
 install : Model -> (Model, List(Effect(Msg)))
 install = |model|
 	if model.can_prompt {
-		({ ..model, can_prompt: Bool.False }, [prompt_install])
+		({ ..model, can_prompt: Bool.False }, [Commands.prompt_install({})])
 	} else if model.lobby.open {
 		({ ..model, lobby: { ..model.lobby, parts: model.lobby.parts.append(InstallNote) } }, [])
 	} else {
-		({ ..model, lobby: Lobby.install_help }, [show_lobby(Bool.True)])
+		({ ..model, lobby: Lobby.install_help }, [])
 	}
 
 ## The person closed the lobby: the close button, Escape (the dialog's
 ## `cancel` event), or a close web/app.mjs saw the browser make without one.
 ## The dialog's `close` event itself runs later, as its own task, and
 ## something may reopen the dialog before then, so this app never waits for
-## it. The close button only reports a click, so this app always closes the
-## dialog itself; closing one already closed does nothing. Closing the lobby
-## while still connecting abandons the connection for practice, and closing it
-## stops the camera. A close this app asked for changes nothing.
+## it. Closing the lobby while still connecting abandons the connection for
+## practice, and closing it stops the camera. A close this app asked for
+## changes nothing.
 lobby_closed : Model -> (Model, List(Effect(Msg)))
 lobby_closed = |model| {
 	if !model.lobby.open {
 		return (model, [])
 	}
 	closed = { ..model, lobby: { ..model.lobby, open: Bool.False }, scanning: Bool.False }
-	stop = if (model.scanning) [scan(Bool.False)] else []
+	stop = if (model.scanning) [Commands.scan(Bool.False)] else []
 	if !model.connected and model.mode != Practice {
 		(practiced, effects) = practice(closed)
 		(practiced, stop.concat(effects))
 	} else {
-		(closed, stop.concat([show_lobby(Bool.False)]))
+		(closed, stop)
 	}
 }
 
@@ -289,34 +297,6 @@ menu_closed = |model| { ..model, menu_open: Bool.False }
 
 with_note : Model, Str -> Model
 with_note = |model, note| { ..model, lobby: { ..model.lobby, note } }
-
-play : Mode, Str -> Effect(Msg)
-play = |mode, code| {
-	role : U8
-	role = match mode {
-		Practice => 0
-		Hosting => 1
-		Guest => 2
-	}
-	Effect.send("air/play", Wire.writer({}).u8(role).str(code).done())
-}
-
-## The host takes the guest's reply `code`.
-accept : Str -> Effect(Msg)
-accept = |code| Effect.send("air/accept", Wire.writer({}).str(code).done())
-
-## Start or stop reading QR codes with the camera.
-scan : Bool -> Effect(Msg)
-scan = |on| Effect.send("air/scan", Wire.writer({}).bool(on).done())
-
-show_lobby : Bool -> Effect(Msg)
-show_lobby = |open| Effect.send("air/lobby", Wire.writer({}).bool(open).done())
-
-copy : Str -> Effect(Msg)
-copy = |content| Effect.call("air/copy", Wire.writer({}).str(content).done(), |reply| Copied(reply))
-
-prompt_install : Effect(Msg)
-prompt_install = Effect.send("air/install", [])
 
 subscriptions : Model -> List(Sub(Msg))
 subscriptions = |_| [Sub.listen("air/events", [], |bytes| Event(bytes))]
@@ -491,7 +471,7 @@ expect {
 	(scanned, effects) = update(scanning, event(Wire.writer({}).u8(16).str(sample).done()))
 	(form, _) = update(update(fresh("0\no\nu"), event(ready)).0, JoinClicked)
 	(joined, joining) = update(form, event(Wire.writer({}).u8(16).str("https://t.example/#o=${sample}").done()))
-	scanning.scanning and first_args(on) == Wire.writer({}).bool(Bool.True).done() and !scanned.scanning and effect_ids(effects) == ["air/accept"] and joined.mode == Guest and effect_ids(joining) == ["air/play", "air/lobby"]
+	scanning.scanning and first_args(on) == Wire.writer({}).bool(Bool.True).done() and !scanned.scanning and effect_ids(effects) == ["air/accept"] and joined.mode == Guest and effect_ids(joining) == ["air/play"]
 }
 
 expect {

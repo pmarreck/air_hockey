@@ -191,7 +191,8 @@ down).
 
 - `core/`: the Roc simulation (`Physics.roc`), lockstep engine
   (`Lockstep.roc`) and its Wasm platform with the Zig host.
-- `ui/`: the Joy interface (`app.roc`) with its lobby, events, invite parsing
+- `ui/`: the Joy interface (`app.roc`) with its lobby, the events it hears
+  and the effects it asks for (`Events.roc`, `Commands.roc`), invite parsing
   and opponent levels.
 - `web/`: the page, the match's shared shape (`match.mjs`), the renderer (`table.mjs`), the
   lockstep link, pairing (`pairing.mjs`, `codes.mjs`, `qr.mjs`, `scan.mjs`),
