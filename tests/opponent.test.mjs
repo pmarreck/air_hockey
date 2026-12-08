@@ -1,16 +1,12 @@
 // The practice opponent's difficulty levels: easier levels see the table late
 // and move their paddle slowly, so they save fewer shots and shoot softer.
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {join, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
+import {load, newCore} from './site.mjs';
 import {LEVELS, LEVEL_NAMES, opponent} from '../web/opponent.mjs';
 
-const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
-const load = name => import(pathToFileURL(join(website, name)));
-const [{compileCore}, {newMatch, createPhysics, TABLE, HZ}] = await Promise.all(['core.mjs', 'physics.mjs'].map(load));
-const physics = createPhysics(compileCore(new WebAssembly.Module(await readFile(join(website, 'core-math.wasm')))));
+const {newMatch, TABLE, HZ} = await load('match.mjs');
+const physics = newCore();
 const parked = [.15, 2.0];
 
 test('the levels run from easiest to hardest, and an unknown level plays medium', () => {

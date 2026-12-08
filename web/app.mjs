@@ -4,7 +4,7 @@
 // to it, and its effects arrive in `handlers`.
 import {build} from './build-info.mjs';
 import {createCore,fetchVerified,loadRocCore,loadRocModules} from './core-wasm.mjs';
-import {finished,HZ,newMatch,TABLE} from './physics.mjs';
+import {finished,HZ,newMatch,TABLE} from './match.mjs';
 import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
 import {qrImage} from './qr.mjs';

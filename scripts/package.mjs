@@ -11,10 +11,6 @@ const wasm=await readFile(join(packagePath,'lib','core-math.wasm'));
 await writeFile(join(out,'core-math.wasm'),wasm);
 const coreWasm=await readFile(join(corePath,'core.wasm'));
 await writeFile(join(out,'core.wasm'),coreWasm);
-await mkdir(join(out,'core-math'));
-for (const name of (await readdir(library)).filter(name=>/^batch(?:-.+)?\.mjs$/.test(name))) {
-  await cp(join(library,name),join(out,'core-math',name));
-}
 await cp(join(library,'licenses'),join(out,'licenses'),{recursive:true});
 // The Joy interface: its wasm, Joy's runtime and their licenses.
 const uiWasm=await readFile(join(uiPath,'ui.wasm'));
@@ -30,7 +26,7 @@ await cp(join(qrPath,'vendor'),join(out,'vendor'),{recursive:true});
 const provenance=JSON.parse(await readFile(join(library,'provenance.json'),'utf8'));
 const provider='core-math-wasm/sha256:'+sha(wasm);
 const compatibility=sha(JSON.stringify([provider,sha(coreWasm),...await Promise.all(
-  ['core.mjs','core-wasm.mjs','lockstep.mjs','physics.mjs','protocol.mjs'].map(file=>readFile(join(out,file)).then(sha)))]));
+  ['core-wasm.mjs','lockstep.mjs','match.mjs','protocol.mjs'].map(file=>readFile(join(out,file)).then(sha)))]));
 // A build of uncommitted changes has no commit to name it by.
 const revision=count&&/^[a-f0-9]{40}$/.test(commit)?'r'+count+'-'+commit.slice(0,6):'development';
 await writeFile(join(out,'build-info.mjs'),'export const build = '+JSON.stringify({

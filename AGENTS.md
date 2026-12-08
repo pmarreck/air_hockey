@@ -7,10 +7,12 @@ committing code. Keep build artifacts in Nix outputs, private evidence under
 `logs/`, and certificates and other local configuration under `.local/`.
 
 Keep the simulation independent of Canvas, the DOM, clocks, networking, and
-pointer events. Keep quantities and coordinate units explicit. Route the
-simulation's floating-point arithmetic through pinned CoreMath Worth programs.
-Compile those programs once. Test the bundled worker or browser artifact when
-a build-time substitution changes what ships.
+pointer events. Keep quantities and coordinate units explicit. The Roc core
+(core/Physics.roc) is the only simulation: route every rounding floating-point
+operation in it through CoreMath's correctly rounded exports. A physics change
+alters the recorded replays; check it against the behavior tests and by hand
+before recording new ones. Test the bundled worker or browser artifact when a
+build-time substitution changes what ships.
 
 Run replays from explicit starting state and ordered inputs. Assert exact
 canonical state checksums across peers. Require working negative controls for

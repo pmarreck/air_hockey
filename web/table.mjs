@@ -1,4 +1,4 @@
-import {TABLE} from './physics.mjs';
+import {TABLE} from './match.mjs';
 
 const W=430,H=780,left=31,top=31,width=368,height=718;
 const C={red:['#ff7961','#bf312d','#701d24'],blue:['#76d6ff','#237ac4','#123d66']};

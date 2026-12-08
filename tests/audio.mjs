@@ -23,7 +23,7 @@ try {
   // Peak level and loudness of each channel, for a sound rendered offline.
   const rendered=await page.evaluate(`(async()=>{
     const {voices}=await import('./audio.mjs');
-    const {TABLE}=await import('./physics.mjs');
+    const {TABLE}=await import('./match.mjs');
     const measure=async (sound,seconds=2)=>{
       const context=new OfflineAudioContext(2,44100*seconds,44100);
       voices(context).play(sound,0);

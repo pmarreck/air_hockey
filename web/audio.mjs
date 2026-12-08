@@ -3,7 +3,7 @@
 // rails, a ringing post, the puck dropping into a goal and rattling down the
 // return, and the hum of the blower under the table. Each sound comes from
 // where it happened, left to right across the table.
-import {TABLE} from './physics.mjs';
+import {TABLE} from './match.mjs';
 
 // How loud the blower hums under the other sounds, out of 1.
 export const HUM = .045;

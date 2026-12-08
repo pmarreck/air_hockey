@@ -8,7 +8,7 @@ import {pathToFileURL} from 'node:url';
 
 const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
 const {createCore, quantize} = await import(pathToFileURL(join(website, 'core-wasm.mjs')));
-const {newMatch} = await import(pathToFileURL(join(website, 'physics.mjs')));
+const {newMatch} = await import(pathToFileURL(join(website, 'match.mjs')));
 const coreMath = new WebAssembly.Module(await readFile(join(website, 'core-math.wasm')));
 const coreModule = new WebAssembly.Module(await readFile(join(website, 'core.wasm')));
 const core = createCore(coreModule, coreMath);

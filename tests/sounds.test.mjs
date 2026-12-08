@@ -2,16 +2,12 @@
 // physics: hits are heard where they happen and as hard as they are, and the
 // puck's flight between them is silent however fast drag slows it.
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {join, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
+import {load, newCore} from './site.mjs';
 import {impulse, QUIET, sounds} from '../web/sounds.mjs';
 
-const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
-const load = name => import(pathToFileURL(join(website, name)));
-const [{compileCore}, {newMatch, createPhysics, TABLE}] = await Promise.all(['core.mjs', 'physics.mjs'].map(load));
-const physics = createPhysics(compileCore(new WebAssembly.Module(await readFile(join(website, 'core-math.wasm')))));
+const {newMatch, TABLE} = await load('match.mjs');
+const physics = newCore();
 
 // Mallets out of the puck's way, held where they are.
 const parked = [[.15, .34], [.15, 2.0]];

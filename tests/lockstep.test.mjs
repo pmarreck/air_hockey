@@ -1,20 +1,13 @@
 // Two Roc lockstep sessions as peers over a simulated network with seeded
 // latency, jitter, loss, duplication and reordering. Their confirmed
 // checksums must agree with each other and with a straight replay of the same
-// inputs through the JavaScript reference physics.
+// inputs through a separate instance of the Roc core.
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {join, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
+import {load, newCore} from './site.mjs';
 
-const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
-const asset = name => pathToFileURL(join(website, name));
-const [{compileCore}, {newMatch, createPhysics, TABLE}, {digest}, {createCore, quantize}] = await Promise.all(
-  ['core.mjs', 'physics.mjs', 'protocol.mjs', 'core-wasm.mjs'].map(name => import(asset(name))));
-const coreMathModule = new WebAssembly.Module(await readFile(new URL(asset('core-math.wasm'))));
-const coreModule = new WebAssembly.Module(await readFile(new URL(asset('core.wasm'))));
-const reference = createPhysics(compileCore(coreMathModule));
+const [{newMatch, TABLE}, {digest}, {quantize}] = await Promise.all(['match.mjs', 'protocol.mjs', 'core-wasm.mjs'].map(load));
+const reference = newCore();
 const SETTINGS = {delay: 3, freeze: 4, window: 36};
 
 function generator(seed) {
@@ -45,7 +38,7 @@ function touches(side, seed, still = false) {
 // Runs both peers. `network(tick)` returns {loss, duplicate, latency()} or null
 // for a cut link. Returns each side's checksums, status counts and samples.
 function play({ticks, network, seed = 1, still = [false, false], after, delayAt = () => SETTINGS.delay}) {
-  const peers = [0, 1].map(side => createCore(coreModule, coreMathModule).startSession({side, ...SETTINGS}));
+  const peers = [0, 1].map(side => newCore().startSession({side, ...SETTINGS}));
   const sample = [touches(0, seed * 2 + 1, still[0]), touches(1, seed * 2 + 2, still[1])];
   const samples = [[], []], checks = [new Map(), new Map()], statuses = [{}, {}], shown = [[], []];
   const random = generator(seed * 7 + 3);

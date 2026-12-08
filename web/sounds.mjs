@@ -6,7 +6,7 @@
 // collision. So any change of direction, or any gain in speed, is a hit, and
 // its size in meters per second says how hard. Whatever the puck sits closest
 // to after the hit (a paddle, a goal post or a rail) is what it struck.
-import {finished,TABLE} from './physics.mjs';
+import {finished,TABLE} from './match.mjs';
 
 // Hits softer than this, in m/s, make no sound: a puck resting against a
 // paddle or a rail still collides on many ticks without anything to hear.

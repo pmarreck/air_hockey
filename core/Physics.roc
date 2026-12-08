@@ -1,7 +1,7 @@
 ## The fixed-step air hockey simulation in SI units: 120 ticks per second,
-## four substeps each. Every floating-point operation follows the JavaScript
-## reference in web/physics.mjs in the same order, so both produce the same
-## bits. Every rounding operation at run time is a CoreMath call: add!, sub!,
+## four substeps each. It is the game's only simulation: both players run it
+## and must produce the same bits, which the recorded replays in tests/ pin
+## down. Every rounding operation at run time is a CoreMath call: add!, sub!,
 ## mul!, div!, hypot! and exp!. Negation, comparisons and conversions of small
 ## integers are exact and stay native. Constants derived from literals at the
 ## top level are evaluated when the core is compiled and ship as bytes.
@@ -103,7 +103,7 @@ middle_y : F64
 middle_y = 1.17
 
 ## Physics version 2: the goal mouths and the mallets are twice regulation
-## size, as in web/physics.mjs.
+## size, as in TABLE in web/match.mjs, which the renderer draws from.
 left_post : F64
 left_post = 0.30
 
@@ -122,8 +122,8 @@ post = 0.012
 h : F64
 h = 0.0020833333333333333
 
-## Air drag per substep for each meter per second of speed: MOTION.air in
-## web/physics.mjs times h.
+## Air drag per substep for each meter per second of speed: 0.6 per meter
+## of travel, times h.
 air_drag : F64
 air_drag = 0.6 * h
 
@@ -426,11 +426,17 @@ committed = mallet_overlap * 1.7
 reachable : Physics.Point -> Bool
 reachable = |p| p.x >= mr and p.x <= outer_mallet and p.y >= mr and p.y <= max_north
 
-## Shoot a slow puck toward the far goal. See `shoot` in web/physics.mjs for
-## the geometry: line up behind the puck on the line to the goal, circle
-## around a puck the mallet is beside or ahead of, go around the open side of
-## a puck on a rail, and shoot from the best reachable spot when the ideal one
-## lies past a rail or the goal line.
+## Shoot a slow puck toward the far goal. Work in a frame along the line from
+## the puck to that goal: line up behind the puck, then drive at it. A mallet
+## that is beside or ahead of the puck first steps out sideways and circles
+## behind it, so it never knocks the puck toward its own goal. A puck on a
+## rail leaves no room on that side, so the mallet circles the other way.
+## Against a rail or the goal line the wind-up point can lie outside the
+## mallet's half. Then any spot behind the puck within 75 degrees of the line
+## will do, because the shot still carries the puck away from the goal. The
+## shot aims at the puck's center, which the striker reaches at full speed. A
+## mallet close behind the puck and within 60 degrees of the line stays
+## committed, so a shot that drifts slightly as it closes still lands.
 shoot! : Physics.Puck, Physics.Point => Physics.Point
 shoot! = |puck, mallet| {
 	x = puck.x

@@ -1,5 +1,6 @@
-// The Roc core (core.wasm) with the same step and bot shapes as
-// web/physics.mjs. CoreMath's exports are bound as the core's `core_math`
+// The Roc core (core.wasm), the game's simulation: step(state, targets) and
+// bot(state), on the state shapes in web/match.mjs. CoreMath's exports are
+// bound as the core's `core_math`
 // imports, so the core calls them wasm to wasm. Values cross through the
 // core's binary64 exchange buffer; the slot layout matches core/main.roc.
 

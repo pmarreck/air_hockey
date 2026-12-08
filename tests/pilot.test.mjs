@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {readFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
-import {fixture,replay} from './replay.mjs';
+import {newCore} from './site.mjs';
 
 const product=resolve(process.env.AIR_HOCKEY_PRODUCT), root=join(product,'share','air-hockey');
 const website=join(root,'web'), asset=name=>pathToFileURL(join(website,name));
-const [{compileCore,provider},{newMatch,createPhysics,TABLE},{digest},{makeServer}]=
-  await Promise.all([import(asset('core.mjs')),import(asset('physics.mjs')),import(asset('protocol.mjs')),
-    import(pathToFileURL(join(root,'server.mjs')))]);
-const module=new WebAssembly.Module(await readFile(asset('core-math.wasm')));
-const physics=createPhysics(compileCore(module)), idle=newMatch().mallets;
+const [{newMatch,TABLE},{build},{makeServer}]=
+  await Promise.all([import(asset('match.mjs')),import(asset('build-info.mjs')),import(pathToFileURL(join(root,'server.mjs')))]);
+// The shipped Roc core, the game's simulation.
+const physics=newCore(), idle=newMatch().mallets;
 
 const advance=(s,n,targets=idle)=>{
   for(let i=0;i<n;i++)s=physics.step(s,targets);
@@ -124,10 +122,6 @@ test('fast shots score once only through the mouth, while a near-post shot defle
   assert.deepEqual(advance(won,30),won);
 });
 
-test('versioned replay checkpoints match the recorded game state',()=>{
-  assert.deepEqual(replay(physics,newMatch(),digest,fixture),fixture.checkpoints);
-});
-
 test('the packaged server serves the site with its content types, and no pairing service',async t=>{
   const server=await makeServer({root:website});
   server.listen(0,'127.0.0.1');
@@ -136,7 +130,7 @@ test('the packaged server serves the site with its content types, and no pairing
   const base='http://127.0.0.1:'+server.address().port;
   const req=(path,opts)=>fetch(base+path,opts);
   const type=async path=>(await req(path,{method:'HEAD'})).headers.get('content-type');
-  assert.match(provider,/^core-math-wasm\/sha256:[0-9a-f]{64}$/);
+  assert.match(build.provider,/^core-math-wasm\/sha256:[0-9a-f]{64}$/);
   assert.equal(await type('/core-math.wasm'),'application/wasm');
   assert.equal(await type('/vendor/jsQR.js'),'text/javascript; charset=utf-8');
   assert.equal(await type('/vendor/qrcode.mjs'),'text/javascript; charset=utf-8');

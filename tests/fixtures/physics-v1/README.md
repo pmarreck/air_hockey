@@ -4,7 +4,7 @@ These replays were recorded from physics version 1: regulation-size mallets
 (50.5 mm radius) and goal mouths (310 mm), a puck slowed only by table
 friction, and weaker spin. Version 2 doubled the mallets and goals, added air
 drag that grows with the square of the puck's speed, and strengthened spin
-(see `MOTION` in `web/physics.mjs`). The tests no longer replay these files.
+(see the motion constants in `core/Physics.roc`). The tests no longer replay these files.
 They stay as the record of how the first version played, so a later change
 that claims to restore it can be checked against them.
 

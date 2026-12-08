@@ -1,5 +1,5 @@
 // Records a dense replay fixture, such as tests/replay-dense-v2.json, from the
-// JavaScript reference physics:
+// shipped Roc core:
 // seeded spans that mostly aim each mallet at the puck, so mallets, posts and
 // rails are hit often, with a checkpoint digest after every span.
 //
@@ -12,18 +12,14 @@
 //
 // The output is a fixture: rerun it only to create a new version, never to
 // make a failing implementation pass.
-import {readFile, writeFile} from 'node:fs/promises';
-import {join, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {writeFile} from 'node:fs/promises';
+import {load, newCore} from '../tests/site.mjs';
 
 const [output, version, mode] = process.argv.slice(2);
 if (!output || !version || (mode && mode !== 'lift')) throw new Error('usage: node scripts/record-dense-replay.mjs OUTPUT.json VERSION [lift]');
 const lifting = mode === 'lift';
-const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
-const load = name => import(pathToFileURL(join(website, name)));
-const [{compileCore}, {newMatch, createPhysics, finished, TABLE}, {digest}] =
-  await Promise.all(['core.mjs', 'physics.mjs', 'protocol.mjs'].map(load));
-const physics = createPhysics(compileCore(new WebAssembly.Module(await readFile(join(website, 'core-math.wasm')))));
+const [{newMatch, finished, TABLE}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
+const physics = newCore();
 
 let seed = lifting ? 20261208n : 20261207n;
 const random = () => {

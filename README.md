@@ -61,9 +61,9 @@ goals are twice regulation size so a paddle shows around a fingertip.
   hit, as hard as the change in its velocity. The simulation never knows
   sound exists.
 - **JavaScript at the edges.** The Canvas renderer, touch input, WebRTC,
-  pairing codes, the camera and the offline service worker are plain ES
-  modules with no build step. A JavaScript copy of the physics is kept as the
-  reference the Roc core must match bit for bit.
+  pairing codes, the camera, sound and the offline service worker are plain
+  ES modules with no build step: the browser offers those APIs to JavaScript
+  only, and neither Roc nor Joy wraps them yet.
 - **QR codes.** [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
   (MIT) draws them and [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) reads
   them from the camera, since Safari gives web pages no QR reader. They are the
@@ -131,9 +131,11 @@ served again from that half. A lifted paddle touches nothing. A paddle set
 down with the puck under part of it carries the puck at its own velocity until
 it lifts, when the puck slides off at that speed. A digest of the game state
 counts the paddles' lifted and carrying flags only when one is set, so the
-replays recorded before paddles could lift still pin the physics. The constants are in
-[web/physics.mjs](web/physics.mjs), and the Roc core in
-[core/Physics.roc](core/Physics.roc) reproduces them bit for bit.
+replays recorded before paddles could lift still pin the physics. The
+simulation and its constants are in [core/Physics.roc](core/Physics.roc).
+Recorded replays in `tests/` pin its exact results; they were recorded from an
+earlier, independent JavaScript copy of the physics, retired once the Roc core
+matched it bit for bit.
 
 ## Development
 
@@ -175,7 +177,7 @@ down).
   (`Lockstep.roc`) and its Wasm platform with the Zig host.
 - `ui/`: the Joy interface (`app.roc`) with its lobby, events, invite parsing
   and opponent levels.
-- `web/`: the page, the reference physics, the renderer (`table.mjs`), the
+- `web/`: the page, the match's shared shape (`match.mjs`), the renderer (`table.mjs`), the
   lockstep link, pairing (`pairing.mjs`, `codes.mjs`, `qr.mjs`, `scan.mjs`),
   the practice opponent's levels and the service worker.
 - `tests/`: unit and browser tests and the replay fixtures. The physics
