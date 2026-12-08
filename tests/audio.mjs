@@ -83,8 +83,10 @@ try {
   await page.evaluate('new Promise(resolve=>setTimeout(resolve,1500))');
   assert.equal(await page.evaluate('document.documentElement.dataset.heard'),undefined,'no sound before the player touches the page');
   const box=await page.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
-  const [x,y]=[box.x+box.width/2,box.y+box.height*.85];
-  for (const type of ['mousePressed','mouseReleased']) await page.cdp('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+  // The click starts practice. Held down partway up the player's half, it
+  // sends the paddle up the middle into the serve, and keeps it in play.
+  const [x,y]=[box.x+box.width/2,box.y+box.height*.62];
+  await page.cdp('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
   await page.wait("Number(document.documentElement.dataset.heard)>0",'the puck is heard after a click',20000);
   assert.equal(await page.evaluate('navigator.audioSession.type'),'playback','sound plays through an iPhone\'s silent switch');
   // Turned off, the table goes quiet and stays quiet.
@@ -94,6 +96,7 @@ try {
   const quiet=Number(await page.evaluate('document.documentElement.dataset.heard'));
   await page.evaluate('new Promise(resolve=>setTimeout(resolve,4000))');
   assert.equal(Number(await page.evaluate('document.documentElement.dataset.heard')),quiet,'nothing is heard while sound is off');
+  await page.cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
   assert.equal(await page.evaluate("localStorage.getItem('air-hockey-sound')"),'off','the choice is kept on this device');
   assert.equal(await page.evaluate('navigator.audioSession.type'),'auto','sound off gives the audio session back');
   assert.deepEqual(chromium.errors,[]);

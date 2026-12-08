@@ -128,11 +128,14 @@ try {
   // Either player's air switch turns the table's air off for both, and the
   // other player hears about it; flipped back, the air returns for both.
   const airOn="document.getElementById('air').getAttribute('aria-checked')";
+  // The status line is shared: a waiting or route message may replace the
+  // air's a moment later, so the host keeps every status it shows.
+  await host.evaluate("window.statuses=[];new MutationObserver(()=>statuses.push(document.getElementById('status').textContent)).observe(document.querySelector('footer'),{subtree:true,childList:true,characterData:true})");
   await guest.evaluate("document.getElementById('air').click()");
-  await host.wait(`${airOn}==='false' && document.getElementById('status').textContent==='The other player turned the air off!'`,'the host hears the air go off');
+  await host.wait(`${airOn}==='false' && statuses.includes('The other player turned the air off!')`,'the host hears the air go off');
   await guest.wait(`${airOn}==='false'`,'the guest sees the air go off');
   await guest.evaluate("document.getElementById('air').click()");
-  await host.wait(`${airOn}==='true' && document.getElementById('status').textContent==='The other player turned the air back on.'`,'the host hears the air come back');
+  await host.wait(`${airOn}==='true' && statuses.includes('The other player turned the air back on.')`,'the host hears the air come back');
   await guest.wait(`${airOn}==='true'`,'the guest sees the air come back');
   assert.ok(box.bottom<844&&box.width>270);
   const footerBottom=await guest.evaluate("document.querySelector('footer').getBoundingClientRect().bottom");
@@ -155,8 +158,11 @@ try {
   // “HI”. The serve keeps the puck moving through the first seconds of play.
   const frame="document.getElementById('table').toDataURL()", wait=ms=>guest.evaluate(`new Promise(r=>setTimeout(r,${ms}))`);
   const moving=async()=>{ const before=await guest.evaluate(frame); await wait(300); return before!==await guest.evaluate(frame); };
+  // A new status line can change the table's height, and the table redraws at
+  // its new size within two frames: compare frames only after that.
+  const settled=()=>guest.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))');
   assert.deepEqual(await guest.evaluate("[document.getElementById('red-label').textContent,document.getElementById('pause').textContent,document.getElementById('status').textContent.startsWith('Tap the table to play “HI” (Heuristic Intelligence)')]"),['“HI”','Play',true]);
-  await wait(100);
+  await settled();
   assert.equal(await moving(),false,'nothing moves before the first tap');
   // Outside of play the scoreboard opens the note, and the note's button closes it.
   const note="(n=>n.hidden?null:[n.querySelector('#note-text').textContent,n.querySelector('#note-close').textContent])(document.querySelector('.note'))";
@@ -177,7 +183,7 @@ try {
   // Paused, the practice table stands still; played on, it goes on.
   await guest.evaluate("document.getElementById('pause').click()");
   await guest.wait("document.getElementById('pause').textContent==='Play' && document.getElementById('status').textContent.startsWith('Paused')",'practice paused');
-  await wait(100);
+  await settled();
   const still=await guest.evaluate(frame);
   await wait(700);
   assert.equal(await guest.evaluate(frame),still,'nothing moves while practice is paused');
