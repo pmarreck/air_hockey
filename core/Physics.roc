@@ -102,8 +102,9 @@ middle_x = 0.61
 middle_y : F64
 middle_y = 1.17
 
-## Physics version 2: the goal mouths and the mallets are twice regulation
-## size, as in TABLE in web/match.mjs, which the renderer draws from.
+## Physics version 2 made the goal mouths and the mallets twice regulation
+## size; version 3 made the puck half again as wide, a 55.5 mm radius. They
+## match TABLE in web/match.mjs, which the renderer draws from.
 left_post : F64
 left_post = 0.30
 
@@ -111,7 +112,7 @@ right_post : F64
 right_post = 0.92
 
 r : F64
-r = 0.037
+r = 0.0555
 
 mr : F64
 mr = 0.101

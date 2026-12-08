@@ -1,14 +1,14 @@
-// Records a dense replay fixture, such as tests/replay-dense-v2.json, from the
+// Records a dense replay fixture, such as tests/replay-dense-v3.json, from the
 // shipped Roc core:
 // seeded spans that mostly aim each mallet at the puck, so mallets, posts and
 // rails are hit often, with a checkpoint digest after every span.
 //
 //   AIR_HOCKEY_PRODUCT=$(./build --no-link --print-out-paths) \
-//     node scripts/record-dense-replay.mjs tests/replay-dense-v2.json dense-v2
+//     node scripts/record-dense-replay.mjs tests/replay-dense-v3.json dense-v3
 //
 // With `lift` after the version, players also lift their paddles, fly them
 // over the puck and set them down partly over it, so it records lifting,
-// landing and carrying (tests/replay-lift-v2.json).
+// landing and carrying (tests/replay-lift-v3.json).
 //
 // The output is a fixture: rerun it only to create a new version, never to
 // make a failing implementation pass.

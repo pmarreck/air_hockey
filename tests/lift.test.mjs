@@ -48,7 +48,7 @@ test(`a lifted paddle flies over the puck at top speed and lands where the finge
 
 test(`set down partly over a stuck puck, the paddle carries it out and lets go when lifted`, () => {
   // A puck at rest in the near corner, against the end rail beside the goal.
-  const corner = [.1, TABLE.length - .04, 0, 0, 0];
+  const corner = [.1, TABLE.length - TABLE.puck, 0, 0, 0];
   const still = physics.step(at(corner, [.61, 2.0, 0, 0]), [away, [.61, 2.0]]);
   assert.notDeepEqual(still.puck.slice(0, 2), corner.slice(0, 2), 'a resting puck there is served again');
   // Lifted, the paddle lands partly over it.

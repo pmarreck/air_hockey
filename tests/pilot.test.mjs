@@ -49,7 +49,8 @@ test('a glancing paddle strike spins the puck, and spin bends its next rail boun
     struck=physics.step(struck,[[.61,.34],[.8,1.3]]);
     if (Math.abs(struck.puck[4])>Math.abs(spin)) spin=struck.puck[4];
   }
-  assert.ok(Math.abs(spin)>30,'spin after a glancing strike: '+spin);
+  // Measured at the rim, so the bound holds for any puck size.
+  assert.ok(Math.abs(spin)*TABLE.puck>1.1,'rim speed after a glancing strike: '+Math.abs(spin)*TABLE.puck+' m/s');
   // The same straight-on rail bounce with no spin, and with spin either way:
   // the spinning puck grips the rail and leaves it sideways.
   const bounce=w=>advance({...newMatch(),puck:[.2,1.17,-4,0,w],mallets:parked},12,parked).puck;

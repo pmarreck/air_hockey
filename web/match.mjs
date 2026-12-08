@@ -6,7 +6,7 @@
 // are twice regulation size, so a paddle shows around a fingertip on a phone
 // and still covers the same share of the goal.
 export const TABLE = Object.freeze({width:1.22, length:2.34, middleX:.61, middleY:1.17,
-  opening:.62, leftPost:.30, rightPost:.92, puck:.037, mallet:.101, post:.012});
+  opening:.62, leftPost:.30, rightPost:.92, puck:.0555, mallet:.101, post:.012});
 export const HZ = 120;
 export const WON_AT = 7;
 export const finished = state => state.score.some(score => score >= WON_AT);

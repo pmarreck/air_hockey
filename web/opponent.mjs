@@ -7,7 +7,7 @@
 // fastest any paddle moves.
 export const LEVELS = Object.freeze({
   easy: Object.freeze({reaction:.25, speed:2}),
-  medium: Object.freeze({reaction:.15, speed:3.2}),
+  medium: Object.freeze({reaction:.1, speed:3.2}),
   hard: Object.freeze({reaction:.07, speed:4.8}),
   pro: Object.freeze({reaction:0, speed:6.4}),
 });

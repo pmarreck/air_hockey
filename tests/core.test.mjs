@@ -1,7 +1,9 @@
 // The Roc core (core.wasm), the game's simulation, against the recorded
-// replays. They were recorded from an earlier, independent JavaScript copy of
-// the physics, so they hold the core to that exact behavior, signed zeros
-// included.
+// replays, which hold it to exact behavior, signed zeros included. The v3
+// replays were recorded from the core itself once the behavior tests passed
+// with the bigger puck. The v2 replays they replace, in tests/fixtures, came
+// from an earlier, independent JavaScript copy of the physics, which the core
+// matched exactly before the puck grew.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -25,10 +27,10 @@ test('the Roc core reproduces the recorded replay checkpoints', () => {
   assert.deepEqual(replay(roc, newMatch(), digest, fixture), fixture.checkpoints);
 });
 
-// Recorded by scripts/record-dense-replay.mjs: 400 spans of frequent mallet,
-// post and rail contacts, checked after every span. Unlike replay-v1, it
-// fails a one-ulp collision change or a naive hypot.
-const dense = await recorded('replay-dense-v2.json');
+// Recorded by scripts/record-dense-replay.mjs: a match of frequent mallet,
+// post and rail contacts, checked after every span. Unlike replay-v1, the
+// dense replays fail a one-ulp collision change or a naive hypot.
+const dense = await recorded('replay-dense-v3.json');
 
 test('the Roc core reproduces the dense collision replay', () => {
   assert.equal(dense.checkpoints.length, dense.spans.length + 1);
@@ -37,7 +39,7 @@ test('the Roc core reproduces the dense collision replay', () => {
 
 // Recorded by scripts/record-dense-replay.mjs in its lift mode: paddles lift,
 // fly over the puck, land partly over it and carry it, checked after every span.
-const lift = await recorded('replay-lift-v2.json');
+const lift = await recorded('replay-lift-v3.json');
 
 test('the Roc core reproduces the lifting and carrying replay', () => {
   assert.equal(lift.checkpoints.length, lift.spans.length + 1);

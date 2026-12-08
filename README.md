@@ -188,9 +188,9 @@ down).
 - `web/`: the page, the match's shared shape (`match.mjs`), the renderer (`table.mjs`), the
   lockstep link, pairing (`pairing.mjs`, `codes.mjs`, `qr.mjs`, `scan.mjs`),
   the practice opponent's levels and the service worker.
-- `tests/`: unit and browser tests and the replay fixtures. The physics
-  version 1 replays stay in [tests/fixtures/physics-v1](tests/fixtures/physics-v1)
-  as a record of the first version.
+- `tests/`: unit and browser tests and the replay fixtures. The replays of
+  earlier physics versions stay in [tests/fixtures](tests/fixtures) as a
+  record of how those versions played.
 - [PLAN.md](PLAN.md) lists the work left, and [INTENT.md](INTENT.md) the
   project's purpose.
 
