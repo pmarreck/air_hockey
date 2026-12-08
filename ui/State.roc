@@ -59,6 +59,9 @@ State :: [].{
 		## is open.
 		over : Bool,
 		note : Bool,
+
+		## Whether the help card is open.
+		help : Bool,
 	}
 
 	Msg : [
@@ -69,6 +72,7 @@ State :: [].{
 		SwapClicked,
 		PauseClicked,
 		NoteToggled(Bool),
+		HelpToggled(Bool),
 		ReloadClicked,
 		PracticeClicked,
 		HostClicked,

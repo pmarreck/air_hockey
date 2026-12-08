@@ -21,6 +21,7 @@ import Lobby
 import Opponent
 import Controls
 import Scoreboard
+import Help
 import Updates
 import State
 
@@ -76,6 +77,7 @@ init = |flags| {
 			resume_status: helps,
 			over: Bool.False,
 			note: Bool.False,
+			help: Bool.False,
 			update: Idle,
 		},
 		[],
@@ -93,6 +95,14 @@ update = |model, msg|
 		SoundClicked => ({ ..model, sound: !model.sound }, [Effect.send("air/sound", Wire.writer({}).bool(!model.sound).done())])
 		SwapClicked => ({ ..model, swapped: !model.swapped }, [Effect.send("air/swap", Wire.writer({}).bool(!model.swapped).done())])
 		NoteToggled(open) => ({ ..model, note: open and !in_play(model) }, [])
+		# Reading the help pauses practice, so “HI” does not score meanwhile.
+		HelpToggled(open) =>
+			if open and model.mode == Practice and in_play(model) {
+				({ ..pausing(menu_closed(model), Bool.True, "Paused. Play on when you are ready."), help: Bool.True }, [Effect.send("air/pause", Wire.writer({}).bool(Bool.True).done())])
+			} else {
+				({ ..menu_closed(model), help: open }, [])
+			}
+
 		PauseClicked => (pausing(menu_closed(model), !model.paused, "Paused. Play on when you are ready."), [Effect.send("air/pause", Wire.writer({}).bool(!model.paused).done())])
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [show_lobby(Bool.True)])
@@ -372,12 +382,14 @@ view = |model| {
 					host: HostClicked,
 					join: JoinClicked,
 					install: InstallClicked,
+					help: HelpToggled(Bool.True),
 					check: UpdateClicked,
 					reload: ReloadClicked,
 				},
 			),
 			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, guest: model.mode == Guest, opens: !in_play(model) }, NoteToggled(Bool.True)),
 			Scoreboard.note(model.note, NoteToggled(Bool.False)),
+			Help.view(model.help, HelpToggled(Bool.False)),
 			footer([], [span([class("indicator"), aria("hidden", "true")], []), span(status_attributes, [text(model.status)])]),
 			lobby_view(model),
 		],
@@ -599,4 +611,12 @@ expect {
 	playing = update(model, NoteToggled(Bool.True)).0
 	paused = update(update(model, PauseClicked).0, NoteToggled(Bool.True)).0
 	!playing.note and paused.note and !update(paused, NoteToggled(Bool.False)).0.note and !update(paused, PauseClicked).0.note
+}
+
+expect {
+	# Help opens from the menu; during practice it also pauses, so “HI” does not score meanwhile.
+	opened = update(fresh("0\no\nu\nr\nhard"), event(ready)).0
+	(waiting, quiet) = update(opened, HelpToggled(Bool.True))
+	(reading, effects) = update(update(opened, event(played)).0, HelpToggled(Bool.True))
+	waiting.help and quiet.len() == 0 and reading.help and reading.paused and effect_ids(effects) == ["air/pause"] and !update(reading, HelpToggled(Bool.False)).0.help
 }

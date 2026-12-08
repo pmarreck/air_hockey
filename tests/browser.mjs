@@ -175,8 +175,14 @@ try {
   await guest.evaluate("document.getElementById('pause').click()");
   await guest.wait("document.getElementById('pause').textContent==='Pause'",'practice played on');
   assert.ok(await moving(),'play goes on');
+  // Help explains the game, pairing and the name “HI”, and pauses practice meanwhile.
+  await guest.evaluate("document.getElementById('help').click()");
+  await guest.wait("!document.querySelector('.sheet').hidden && document.getElementById('pause').textContent==='Play'",'help opens and pauses practice');
+  assert.deepEqual(await guest.evaluate("[...document.querySelectorAll('.help h2')].map(h=>h.textContent)"),['How to play','Playing a friend','Why “HI”?']);
+  await guest.evaluate("document.getElementById('help-close').click()");
+  await guest.wait("document.querySelector('.sheet').hidden",'help closes');
   assert.deepEqual(errors,[]);
-  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both, and offline practice against “HI” that waits for a tap and pauses, with the note from the scoreboard only outside of play');
+  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, and help');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

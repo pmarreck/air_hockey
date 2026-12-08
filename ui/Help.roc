@@ -1,0 +1,41 @@
+## The help card from the menu: how to play, how to pair two phones, and
+## why the practice opponent is “HI”.
+import html.Html exposing [button, div, element, p, text]
+import html.Attribute exposing [aria, class, hidden, id, on_click, role, type]
+
+Help :: [].{
+
+	## The card, over the page while `open`, with a button that sends `close`.
+	view : Bool, msg -> Html(msg)
+	view = |open, close| {
+		heading = |words| element("h2", [], [text(words)])
+		step = |words| element("li", [], [text(words)])
+		div(
+			[class("sheet"), hidden(!open)],
+			[
+				div(
+					[class("note-card help"), role("dialog"), aria("modal", "true"), aria("labelledby", "help-title")],
+					[
+						element("h2", [id("help-title")], [text("How to play")]),
+						p([], [text("Drag anywhere on your half of the table to move your paddle. Lift your finger and the paddle lifts too, so you can hop it over the puck; set it down partly on a stuck puck to drag it out. First to seven wins. Pause stops the table, and in a match with a friend either of you can pause or play on.")]),
+						heading("Playing a friend"),
+						element(
+							"ol",
+							[],
+							[
+								step("Join the same Wi-Fi."),
+								step("One of you taps Host, and a QR code appears."),
+								step("The other scans it, with the phone's camera or with Join."),
+								step("Their phone shows a reply code. The host scans it in the game, and the match starts."),
+							],
+						),
+						p([], [text("No server is involved: the two phones play each other directly.")]),
+						heading("Why “HI”?"),
+						p([], [text("Games have called their computer opponents “AI” for decades, and next to what AI means today, the name has worn thin. This opponent follows three rules of thumb: guard the goal where the puck is heading, meet a puck coming at it, and line up behind a slow puck to shoot. A rule of thumb is a heuristic, so it is “HI”: Heuristic Intelligence. Easier levels react later and move more slowly.")]),
+						div([class("help-actions")], [button([id("help-close"), type("button"), on_click(close)], [text("Got it")])]),
+					],
+				),
+			],
+		)
+	}
+}

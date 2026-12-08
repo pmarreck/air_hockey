@@ -85,14 +85,25 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
 .red { color: var(--red); } .blue { color: var(--blue); }
 /* Outside of play the scoreboard opens a note, a card over the page. */
 .scoreboard[role="button"] { cursor: pointer; }
-.note { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: #0009; }
-.note[hidden] { display: none; }
+.note, .sheet { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: #0009; }
+.note[hidden], .sheet[hidden] { display: none; }
 .note-card {
   max-width: 340px; padding: 26px 24px 20px; text-align: center;
   border: 1px solid #53677b; border-radius: 14px; background: var(--panel); box-shadow: 0 16px 40px #000a;
 }
 .note-card p { margin: 0 0 18px; font-size: 18px; line-height: 1.45; }
-#note-close { background: #91d8ed; color: #13232d; }
+#note-close, #help-close { background: #91d8ed; color: #13232d; }
+/* The help card is longer, read as prose, and scrolls on a short screen. */
+.note-card.help { max-width: 420px; max-height: calc(100dvh - 40px); overflow-y: auto; text-align: left; }
+.help h2 { margin: 0 0 8px; font-size: 17px; color: #91d8ed; }
+.help p, .help ol { margin: 0 0 16px; font-size: 15px; line-height: 1.45; }
+.help ol { padding-left: 22px; }
+/* The close button stays in view, on a footer across the card's bottom
+   edge, while the card scrolls. */
+.help-actions {
+  position: sticky; bottom: -20px; margin: 0 -24px -20px; padding: 12px 24px 20px;
+  text-align: center; background: var(--panel); border-top: 1px solid #53677b66;
+}
 canvas {
   grid-area: table; display: block; width: 100%; height: 100%; min-height: 0;
   object-fit: contain; touch-action: none; filter: drop-shadow(0 12px 18px #0009); user-select: none;

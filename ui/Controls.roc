@@ -36,6 +36,7 @@ Controls :: [].{
 		host : msg,
 		join : msg,
 		install : msg,
+		help : msg,
 		check : msg,
 		reload : msg,
 	}
@@ -68,6 +69,7 @@ Controls :: [].{
 						button([id("swap"), type("button"), pressed(shown.swapped), on_click(on.swap)], [text("Swap sides")]),
 						button([id("host"), type("button"), disabled(shown.idle), on_click(on.host)], [text("Host")]),
 						button([id("join"), type("button"), disabled(shown.idle), on_click(on.join)], [text("Join")]),
+						button([id("help"), type("button"), aria("haspopup", "dialog"), on_click(on.help)], [text("Help")]),
 						button([id("install"), type("button"), hidden(!shown.install), on_click(on.install)], [text("Install")]),
 						Updates.control(shown.update, { check: on.check, reload: on.reload }),
 						span([id("build")], [text(if (shown.build == "") "" else "Build ${shown.build}")]),
