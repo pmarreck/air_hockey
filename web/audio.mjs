@@ -29,7 +29,7 @@ function noise(context) {
 
 // The sounds, played into `context` (an AudioContext or an
 // OfflineAudioContext): play(sound, time) for a sound from web/sounds.mjs,
-// and hum(level) to set the blower's level.
+// and hum(level, air) to set the blower's level, spun up to `air` (0 to 1).
 export function voices(context) {
   const master = context.createDynamicsCompressor();
   master.threshold.value = -8;
@@ -133,7 +133,8 @@ export function voices(context) {
       make(placed(sound.x), time, hit ? HIT * loudness(sound.strength) : sound.strength);
       return true;
     },
-    hum(level) {
+    // The blower spins down with the air: quieter, and lower as the fan slows.
+    hum(level, air = 1) {
       if (!blower && level > 0) {
         const source = context.createBufferSource();
         source.buffer = white;
@@ -148,9 +149,13 @@ export function voices(context) {
         gain.gain.value = 0;
         source.connect(low).connect(high).connect(gain).connect(master);
         source.start();
-        blower = gain;
+        blower = {gain, source, low};
       }
-      blower?.gain.setTargetAtTime(level, context.currentTime, .15);
+      if (!blower) return;
+      const now = context.currentTime;
+      blower.gain.gain.setTargetAtTime(level * air, now, .15);
+      blower.source.playbackRate.setTargetAtTime(.3 + .7 * air, now, .1);
+      blower.low.frequency.setTargetAtTime(340 * (.35 + .65 * air), now, .1);
     },
   };
 }
@@ -164,7 +169,7 @@ export function voices(context) {
 // asks for that, where the default would mute the page. Turning sound off
 // gives the session back.
 export function tableAudio(on) {
-  let context = null, sound = null, enabled = on, heard = 0;
+  let context = null, sound = null, enabled = on, heard = 0, air = 1;
   const running = () => context?.state === 'running';
   const session = type => { if (typeof navigator !== 'undefined' && navigator.audioSession) navigator.audioSession.type = type; };
   function start() {
@@ -175,7 +180,7 @@ export function tableAudio(on) {
       sound = voices(context);
     }
     if (!running()) context.resume().catch(() => {});
-    sound.hum(HUM);
+    sound.hum(HUM, air);
   }
   return {
     gesture: start,
@@ -195,5 +200,11 @@ export function tableAudio(on) {
       else context.suspend().catch(() => {});
     },
     heard: () => heard,
+    // How hard the table's blower runs, from 0 to 1, as the state has it.
+    air(level) {
+      if (level === air) return;
+      air = level;
+      if (enabled && running()) sound.hum(HUM, air);
+    },
   };
 }

@@ -24,6 +24,7 @@ import Scoreboard
 import Help
 import Updates
 import State
+import Play
 
 Mode : State.Mode
 
@@ -78,6 +79,8 @@ init = |flags| {
 			over: Bool.False,
 			note: Bool.False,
 			help: Bool.False,
+			air: Bool.True,
+			air_flipped: Bool.False,
 			update: Idle,
 		},
 		[],
@@ -94,16 +97,10 @@ update = |model, msg|
 		LevelChosen(level) => ({ ..menu_closed(model), level }, [Opponent.choose(level)])
 		SoundClicked => ({ ..model, sound: !model.sound }, [Effect.send("air/sound", Wire.writer({}).bool(!model.sound).done())])
 		SwapClicked => ({ ..model, swapped: !model.swapped }, [Effect.send("air/swap", Wire.writer({}).bool(!model.swapped).done())])
-		NoteToggled(open) => ({ ..model, note: open and !in_play(model) }, [])
-		# Reading the help pauses practice, so “HI” does not score meanwhile.
-		HelpToggled(open) =>
-			if open and model.mode == Practice and in_play(model) {
-				({ ..pausing(menu_closed(model), Bool.True, "Paused. Play on when you are ready."), help: Bool.True }, [Effect.send("air/pause", Wire.writer({}).bool(Bool.True).done())])
-			} else {
-				({ ..menu_closed(model), help: open }, [])
-			}
-
-		PauseClicked => (pausing(menu_closed(model), !model.paused, "Paused. Play on when you are ready."), [Effect.send("air/pause", Wire.writer({}).bool(!model.paused).done())])
+		NoteToggled(open) => (Play.note(model, open), [])
+		AirClicked => Play.flip_air(model)
+		HelpToggled(open) => Play.help(menu_closed(model), open)
+		PauseClicked => Play.pause(menu_closed(model))
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [show_lobby(Bool.True)])
 		InstallClicked => install(menu_closed(model))
@@ -176,7 +173,8 @@ apply = |model, event|
 				(model, [])
 			}
 
-		Paused(on) => (pausing(model, on, "The other player paused the match."), [])
+		Paused(on) => (Play.pausing(model, on, "The other player paused the match."), [])
+		Air(on) => (Play.aired(model, on), [])
 		Replied(url, qr) =>
 			if model.mode == Guest and !model.connected {
 				({ ..model, invite: url, qr, lobby: Lobby.reply_ready, status: "Waiting for the host to take your reply…" }, [show_lobby(Bool.True)])
@@ -239,19 +237,7 @@ copied = |reply|
 
 ## A new mode starts from a fresh match.
 reset : Model, Mode -> Model
-reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False, over: Bool.False, note: Bool.False }
-
-## Whether a match is being played right now: running, not paused, not over.
-in_play : Model -> Bool
-in_play = |model| !model.paused and !model.over and (if (model.mode == Practice) model.loaded and !model.failed else model.connected)
-
-## Pause or resume, showing `note` while paused and the status from before
-## the pause once it resumes.
-pausing : Model, Bool, Str -> Model
-pausing = |model, on, note| {
-	before = if (model.paused) model.resume_status else model.status
-	if (on) { ..model, paused: on, resume_status: before, status: note } else { ..model, paused: on, status: before, note: Bool.False }
-}
+reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False, over: Bool.False, note: Bool.False, air: Bool.True, air_flipped: Bool.False }
 
 practice : Model -> (Model, List(Effect(Msg)))
 practice = |model| ({ ..reset(model, Practice), status: helps, lobby: { ..model.lobby, open: Bool.False } }, [play(Practice, ""), show_lobby(Bool.False)])
@@ -365,6 +351,7 @@ view = |model| {
 					practice: model.mode == Practice,
 					playing: if (model.mode == Practice) !idle else model.connected,
 					paused: model.paused,
+					air: model.air,
 					level: model.level,
 					sound: model.sound,
 					swapped: model.swapped,
@@ -375,6 +362,7 @@ view = |model| {
 				{
 					menu: MenuClicked,
 					pause: PauseClicked,
+					air: AirClicked,
 					practice: PracticeClicked,
 					level: |level| LevelChosen(level),
 					sound: SoundClicked,
@@ -387,7 +375,7 @@ view = |model| {
 					reload: ReloadClicked,
 				},
 			),
-			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, guest: model.mode == Guest, opens: !in_play(model) }, NoteToggled(Bool.True)),
+			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, guest: model.mode == Guest, opens: !Play.in_play(model) }, NoteToggled(Bool.True)),
 			Scoreboard.note(model.note, NoteToggled(Bool.False)),
 			Help.view(model.help, HelpToggled(Bool.False)),
 			footer([], [span([class("indicator"), aria("hidden", "true")], []), span(status_attributes, [text(model.status)])]),
@@ -619,4 +607,13 @@ expect {
 	(waiting, quiet) = update(opened, HelpToggled(Bool.True))
 	(reading, effects) = update(update(opened, event(played)).0, HelpToggled(Bool.True))
 	waiting.help and quiet.len() == 0 and reading.help and reading.paused and effect_ids(effects) == ["air/pause"] and !update(reading, HelpToggled(Bool.False)).0.help
+}
+
+expect {
+	# The air switch: this player's flip goes to the page quietly; the other player's is announced.
+	model = update(update(fresh("0\no\nu\nr\nhard"), event(ready)).0, event(played)).0
+	(flipped, effects) = update(model, AirClicked)
+	mine = update(flipped, event(Wire.writer({}).u8(18).bool(Bool.False).done())).0
+	theirs = update(model, event(Wire.writer({}).u8(18).bool(Bool.False).done())).0
+	effect_ids(effects) == ["air/air"] and !mine.air and mine.status == model.status and !theirs.air and theirs.status == "The other player turned the air off!"
 }

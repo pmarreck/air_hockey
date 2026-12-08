@@ -4,16 +4,20 @@
 // imports, so the core calls them wasm to wasm. Values cross through the
 // core's binary64 exchange buffer; the slot layout matches core/main.roc.
 
-const TARGETS = 16, OPPONENT = 22;
-// A state occupies sixteen slots: tick, scores, puck, both mallets' places,
-// then each mallet's lifted and carrying flags as 0 or 1.
+const TARGETS = 17, OPPONENT = 23;
+// A state occupies seventeen slots: tick, scores, puck, both mallets' places,
+// each mallet's lifted and carrying flags as 0 or 1, then the air.
 const flag = value => value ? 1 : 0;
+// A target [x, y, lifted, airSwitch] crosses as x, y and its flags: 1 while
+// the paddle is lifted, plus 2 while the player's air switch is set.
+const targetFlags = target => flag(target[2]) + 2 * flag(target[3]);
 function writeStateAt(s, base, state) {
   s[base] = state.tick; s[base + 1] = state.score[0]; s[base + 2] = state.score[1];
   s.set(state.puck, base + 3);
   const [north, south] = state.mallets;
   s[base + 8] = north[0]; s[base + 9] = north[1]; s[base + 10] = south[0]; s[base + 11] = south[1];
   s[base + 12] = flag(north[2]); s[base + 13] = flag(north[3]); s[base + 14] = flag(south[2]); s[base + 15] = flag(south[3]);
+  s[base + 16] = state.air;
 }
 const readMallets = (s, base) => [[s[base + 8], s[base + 9], s[base + 12], s[base + 13]],
   [s[base + 10], s[base + 11], s[base + 14], s[base + 15]]];
@@ -57,13 +61,13 @@ export function createCore(coreModule, coreMathModule) {
     const b = io();
     // Keep the score array when it is unchanged: callers compare it by identity.
     const score = b[1] === prior.score[0] && b[2] === prior.score[1] ? prior.score : [b[1], b[2]];
-    return {tick: b[0], score, puck: Array.from(b.subarray(3, 8)), mallets: readMallets(b, 0)};
+    return {tick: b[0], score, puck: Array.from(b.subarray(3, 8)), mallets: readMallets(b, 0), air: b[16]};
   }
   return Object.freeze({
     step(state, targets) {
       const b = put(state);
-      b[TARGETS] = targets[0][0]; b[TARGETS + 1] = targets[0][1]; b[TARGETS + 2] = flag(targets[0][2]);
-      b[TARGETS + 3] = targets[1][0]; b[TARGETS + 4] = targets[1][1]; b[TARGETS + 5] = flag(targets[1][2]);
+      b[TARGETS] = targets[0][0]; b[TARGETS + 1] = targets[0][1]; b[TARGETS + 2] = targetFlags(targets[0]);
+      b[TARGETS + 3] = targets[1][0]; b[TARGETS + 4] = targets[1][1]; b[TARGETS + 5] = targetFlags(targets[1]);
       call(exports.roc_step);
       return take(state);
     },
@@ -83,10 +87,10 @@ export function createCore(coreModule, coreMathModule) {
       const readState = base => {
         const s = io();
         return {tick: s[base], score: [s[base + 1], s[base + 2]], puck: Array.from(s.subarray(base + 3, base + 8)),
-          mallets: readMallets(s, base)};
+          mallets: readMallets(s, base), air: s[base + 16]};
       };
       const writeState = (base, state) => writeStateAt(io(), base, state);
-      // Inputs cross as x, y, lifted triples.
+      // Inputs cross as x, y, flags triples, already quantized.
       const readInputs = (slot, count) => {
         const s = io(), inputs = [];
         for (let i = 0; i < count; i++) inputs.push([s[slot + 3 * i], s[slot + 3 * i + 1], s[slot + 3 * i + 2]]);
@@ -94,14 +98,14 @@ export function createCore(coreModule, coreMathModule) {
       };
       const writeInputs = (slot, inputs) => {
         const s = io();
-        inputs.forEach(([x, y, lifted], i) => { s[slot + 3 * i] = x; s[slot + 3 * i + 1] = y; s[slot + 3 * i + 2] = flag(lifted); });
+        inputs.forEach(([x, y, flags], i) => { s[slot + 3 * i] = x; s[slot + 3 * i + 1] = y; s[slot + 3 * i + 2] = flags; });
       };
       return Object.freeze({
-        // A local touch sampled at timeline tick `tick`, in tenths of a
-        // millimeter, lifted while no finger is on the table.
-        schedule(tick, [x, y, lifted]) {
+        // A local touch sampled at timeline tick `tick`, quantized: tenths
+        // of a millimeter and flags.
+        schedule(tick, [x, y, flags]) {
           const s = io();
-          s[0] = tick; s[1] = x; s[2] = y; s[3] = flag(lifted);
+          s[0] = tick; s[1] = x; s[2] = y; s[3] = flags;
           event(1);
         },
         // The other peer's packet. Returns whether the checksums disagree.
@@ -117,7 +121,7 @@ export function createCore(coreModule, coreMathModule) {
           io()[0] = tick;
           event(3);
           const s = io();
-          return {state: readState(0), status: STATUS[s[16]], confirmed: s[17], desync: s[18] === 1};
+          return {state: readState(0), status: STATUS[s[17]], confirmed: s[18], desync: s[19] === 1};
         },
         outgoing() {
           event(4);
@@ -126,17 +130,17 @@ export function createCore(coreModule, coreMathModule) {
         },
         snapshot() {
           event(5);
-          const s = io(), hostCount = s[17];
-          return {state: readState(0), hostFirst: s[16], host: readInputs(20, hostCount),
-            guestFirst: s[18], guest: readInputs(20 + 3 * hostCount, s[19])};
+          const s = io(), hostCount = s[18];
+          return {state: readState(0), hostFirst: s[17], host: readInputs(21, hostCount),
+            guestFirst: s[19], guest: readInputs(21 + 3 * hostCount, s[20])};
         },
         restore(snapshot) {
           const s = io();
           writeState(0, snapshot.state);
-          s[16] = snapshot.hostFirst; s[17] = snapshot.host.length;
-          s[18] = snapshot.guestFirst; s[19] = snapshot.guest.length;
-          writeInputs(20, snapshot.host);
-          writeInputs(20 + 3 * snapshot.host.length, snapshot.guest);
+          s[17] = snapshot.hostFirst; s[18] = snapshot.host.length;
+          s[19] = snapshot.guestFirst; s[20] = snapshot.guest.length;
+          writeInputs(21, snapshot.host);
+          writeInputs(21 + 3 * snapshot.host.length, snapshot.guest);
           event(6);
         },
         // The input delay for samples from now on.
@@ -151,9 +155,9 @@ export function createCore(coreModule, coreMathModule) {
 
 const STATUS = ['live', 'frozen', 'predicting', 'stalled'];
 
-// Mallet targets travel as integer tenths of a millimeter, with 1 for a
-// lifted paddle.
-export const quantize = ([x, y, lifted]) => [Math.round(x * 10000), Math.round(y * 10000), lifted ? 1 : 0];
+// Mallet targets travel as integer tenths of a millimeter and the target's
+// flags: 1 for a lifted paddle, plus 2 for a set air switch.
+export const quantize = target => [Math.round(target[0] * 10000), Math.round(target[1] * 10000), targetFlags(target)];
 
 // The bytes of a file this build shipped, checked against its digest in
 // build-info.mjs (`sha256:<hex>`, or a name ending in `:<hex>`).

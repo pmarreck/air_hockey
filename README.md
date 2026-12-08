@@ -20,7 +20,10 @@ has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.
 At the start and after each goal it holds back for a second and a half,
 guarding its goal, so you can get into place. **Pause** stops the table; in a
-match with a friend, either player can pause or resume for both. **Swap
+match with a friend, either player can pause or resume for both. The **Air**
+switch turns off the table's air: the blower spins down over a second and the
+puck drags to a stop. Either player can flip it, and the air stays off until
+one of them flips it back. **Swap
 sides** moves the controls to the table's other side for the other hand.
 
 Lift your finger and your paddle lifts too: it shows half see-through, stays
@@ -134,13 +137,17 @@ physically motivated starting values awaiting measurement from a real table.
 A puck at rest against an end wall, where no paddle can get behind it, is
 served again from that half. A lifted paddle touches nothing. A paddle set
 down with the puck under part of it carries the puck at its own velocity until
-it lifts, when the puck slides off at that speed. A digest of the game state
-counts the paddles' lifted and carrying flags only when one is set, so the
-replays recorded before paddles could lift still pin the physics. The
-simulation and its constants are in [core/Physics.roc](core/Physics.roc).
-Recorded replays in `tests/` pin its exact results; they were recorded from an
-earlier, independent JavaScript copy of the physics, retired once the Roc core
-matched it bit for bit.
+it lifts, when the puck slides off at that speed. Each player's input carries
+their air switch, and the air is on while the two switches agree. The air level
+ramps between full and off over a second; below full the puck also drags on
+the table, braked by up to 5 m/s every second, and its spin by up to 100 rad/s.
+A digest of the game state counts the paddles' lifted and carrying flags only
+when one is set, and the air only below full, so the replays recorded before
+either existed still pin the physics. The simulation and its constants are in
+[core/Physics.roc](core/Physics.roc). Recorded replays in `tests/` pin its
+exact results. The v3 replays were recorded from the Roc core itself; the
+earlier ones, kept in `tests/fixtures`, came from an independent JavaScript
+copy of the physics, retired once the Roc core matched it bit for bit.
 
 ## Development
 
@@ -149,12 +156,11 @@ matched it bit for bit.
 ./run      # serve the build at http://127.0.0.1:8080
 ```
 
-`./test` builds the site with Nix, which runs the unit tests: the Roc core's
-bit-exact parity with the JavaScript physics, recorded replay fixtures,
-lockstep peers over a simulated lossy network with desync repair, pairing
-codes from real browsers' descriptions, QR round trips and the practice
-opponent's levels, and lifting, landing and carrying on both engines, with a
-recorded replay of them. On Linux it then drives headless Chromium, as a sandboxed Nix build that
+`./test` builds the site with Nix, which runs the unit tests: the Roc core
+against recorded replay fixtures, lockstep peers over a simulated lossy network
+with desync repair and either player pausing or flipping the air, pairing codes
+from real browsers' descriptions, QR round trips, the practice opponent's
+levels, lifting, landing and carrying, and the air switch. On Linux it then drives headless Chromium, as a sandboxed Nix build that
 Mechatron Prime runs too:
 
 - two phone-sized tabs pair and play in lockstep over injected delay and loss

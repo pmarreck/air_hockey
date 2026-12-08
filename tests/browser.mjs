@@ -125,6 +125,15 @@ try {
   await host.evaluate("document.getElementById('pause').click()");
   await guest.wait("document.getElementById('pause').textContent==='Pause' && !document.getElementById('status').textContent.startsWith('The other player paused')",'the guest sees the host resume');
   await host.wait(`${sentTick}>${frozen}+30`,'the match goes on');
+  // Either player's air switch turns the table's air off for both, and the
+  // other player hears about it; flipped back, the air returns for both.
+  const airOn="document.getElementById('air').getAttribute('aria-checked')";
+  await guest.evaluate("document.getElementById('air').click()");
+  await host.wait(`${airOn}==='false' && document.getElementById('status').textContent==='The other player turned the air off!'`,'the host hears the air go off');
+  await guest.wait(`${airOn}==='false'`,'the guest sees the air go off');
+  await guest.evaluate("document.getElementById('air').click()");
+  await host.wait(`${airOn}==='true' && document.getElementById('status').textContent==='The other player turned the air back on.'`,'the host hears the air come back');
+  await guest.wait(`${airOn}==='true'`,'the guest sees the air come back');
   assert.ok(box.bottom<844&&box.width>270);
   const footerBottom=await guest.evaluate("document.querySelector('footer').getBoundingClientRect().bottom");
   assert.ok(footerBottom<=844,'connection status fits below the table');
@@ -182,7 +191,7 @@ try {
   await guest.evaluate("document.getElementById('help-close').click()");
   await guest.wait("document.querySelector('.sheet').hidden",'help closes');
   assert.deepEqual(errors,[]);
-  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, and help');
+  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both and turning the air off and on, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, and help');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

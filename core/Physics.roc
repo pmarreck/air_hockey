@@ -17,9 +17,11 @@ Physics :: [].{
 	Mallet : { x : F64, y : F64, lifted : Bool, carrying : Bool }
 
 	## Where a player's finger puts their paddle, or lifted when no finger is
-	## on the table.
-	Target : { x : F64, y : F64, lifted : Bool }
+	## on the table, and which way the player's air switch is set: the air is
+	## on while the two players' switches agree, so either can turn it off.
+	Target : { x : F64, y : F64, lifted : Bool, air_switch : Bool }
 
+	## `air` is how hard the blower runs, from 0 (off) to 1 (full).
 	State : {
 		tick : U64,
 		north_score : U64,
@@ -27,6 +29,7 @@ Physics :: [].{
 		puck : Puck,
 		north : Mallet,
 		south : Mallet,
+		air : F64,
 	}
 
 	new_match : () -> State
@@ -37,6 +40,7 @@ Physics :: [].{
 		puck: { x: 0.61, y: 1.17, vx: 0.0, vy: 0.55, spin: 0.0 },
 		north: { x: 0.61, y: 0.34, lifted: Bool.False, carrying: Bool.False },
 		south: { x: 0.61, y: 2.0, lifted: Bool.False, carrying: Bool.False },
+		air: 1.0,
 	}
 
 	finished : State -> Bool
@@ -48,9 +52,22 @@ Physics :: [].{
 		if finished(state) {
 			return state
 		}
+		# The blower spins up while the switches agree and down while they
+		# do not, taking a second either way.
+		air =
+			if north_target.air_switch == south_target.air_switch {
+				if (state.air < 1.0) clamp(add!(state.air, air_ramp), 0.0, 1.0) else 1.0
+			} else if state.air > 0.0 {
+				clamp(sub!(state.air, air_ramp), 0.0, 1.0)
+			} else {
+				0.0
+			}
 		slide_decay = CoreMath.exp!(F64.negate(0.00075))
 		spin_decay = CoreMath.exp!(F64.negate(0.001))
-		substep!(state, north_target, south_target, { slide: slide_decay, spin: spin_decay }, 0)
+		# Below full air the puck drags on the table, harder as the air fails.
+		off = if (air < 1.0) sub!(1.0, air) else 0.0
+		decay = { slide: slide_decay, spin: spin_decay, brake: mul!(off, drag_brake), spin_brake: mul!(off, drag_spin_brake) }
+		substep!({ ..state, air }, north_target, south_target, decay, 0)
 	}
 
 	## The practice opponent's target for the north mallet.
@@ -85,7 +102,10 @@ div! = |a, b| CoreMath.div!(a, b)
 ## A mallet's move in one substep, and whether it landed in it.
 Motion : { x : F64, y : F64, vx : F64, vy : F64, lifted : Bool, carrying : Bool, landed : Bool }
 
-Decay : { slide : F64, spin : F64 }
+## The puck's slowing in one substep: by the factors `slide` and `spin` on
+## the air, and by the amounts `brake` (m/s) and `spin_brake` (rad/s) where
+## it drags on the table without it.
+Decay : { slide : F64, spin : F64, brake : F64, spin_brake : F64 }
 
 won_at : U64
 won_at = 7
@@ -122,6 +142,20 @@ post = 0.012
 
 h : F64
 h = 0.0020833333333333333
+
+## How much the blower's strength changes in a tick: it spins up or down in
+## one second.
+air_ramp : F64
+air_ramp = 1.0 / 120.0
+
+## With the air off the puck slides on the table itself, and friction brakes
+## it by 5 m/s per second (a friction coefficient of about 0.5) and its spin
+## by 100 rad/s per second: this much in a substep.
+drag_brake : F64
+drag_brake = 5.0 * h
+
+drag_spin_brake : F64
+drag_spin_brake = 100.0 * h
 
 ## Air drag per substep for each meter per second of speed: 0.6 per meter
 ## of travel, times h.
@@ -320,13 +354,14 @@ slide! = |puck, north, south, decay| {
 		} else {
 			# Table friction and air drag, which grows with the speed.
 			slowed = div!(decay.slide, add!(1.0, mul!(air_drag, CoreMath.hypot!(puck.vx, puck.vy))))
-			{
+			slid = {
 				x: add!(puck.x, mul!(puck.vx, h)),
 				y: add!(puck.y, mul!(puck.vy, h)),
 				vx: mul!(puck.vx, slowed),
 				vy: mul!(puck.vy, slowed),
 				spin: mul!(puck.spin, decay.spin),
 			}
+			if (decay.brake > 0.0) drag!(slid, decay) else slid
 		}
 	# A lifted paddle passes over the puck; a carrying one holds it.
 	by_north = if (north.lifted or north.carrying) moved else hit!(moved, north.x, north.y, north.vx, north.vy, mallet_overlap, 0.91, mallet_grip)
@@ -353,6 +388,23 @@ slide! = |puck, north, south, decay| {
 			ends
 		}
 	{ ..limited, spin: clamp(limited.spin, F64.negate(400.0), 400.0) }
+}
+
+## The puck dragging on the table without the air: friction takes the
+## decay's `brake` off its speed and `spin_brake` off its spin, down to rest.
+drag! : Physics.Puck, Decay => Physics.Puck
+drag! = |puck, decay| {
+	speed = CoreMath.hypot!(puck.vx, puck.vy)
+	scale = if (speed > decay.brake) div!(sub!(speed, decay.brake), speed) else 0.0
+	spin =
+		if puck.spin > decay.spin_brake {
+			sub!(puck.spin, decay.spin_brake)
+		} else if puck.spin < F64.negate(decay.spin_brake) {
+			add!(puck.spin, decay.spin_brake)
+		} else {
+			0.0
+		}
+	{ ..puck, vx: mul!(puck.vx, scale), vy: mul!(puck.vy, scale), spin }
 }
 
 substep! : Physics.State, Physics.Target, Physics.Target, Decay, U64 => Physics.State

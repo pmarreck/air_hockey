@@ -41,6 +41,21 @@ document.documentElement.dataset.sides=swapped?'swapped':'normal';
 // The game opens with practice paused at its first tick; a tap on the table
 // starts it, and goes on with a paused practice.
 let state=newMatch(), input=state.mallets[1], paced=input, paused=true;
+// This player's air switch, 0 or 1, which travels with each aim: the air is
+// on while both players' switches agree. airOn is whether the air is on or
+// coming on, as the interface last heard it.
+let airSwitch=0, airOn=true, airLevel=1;
+const switched=aim=>[aim[0],aim[1],aim[2]?1:0,airSwitch];
+// Follow the state's air into the blower's sound and the interface's switch.
+// The air is on or coming on while its level is full or rising, off or going
+// off while it is empty or falling: the same on both devices, whoever flipped
+// the switch.
+function followAir() {
+  const air=state.air, on=air===1||air>airLevel?true:air===0||air<airLevel?false:airOn;
+  airLevel=air;
+  audio.air(air);
+  if (on!==airOn) { airOn=on; ui?.air(on); }
+}
 let physics, rocModules;
 let last=performance.now(), debt=0;
 
@@ -48,7 +63,7 @@ const scored=()=>ui?.score(state.score,finished(state));
 
 function reset(role) {
   pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
-  pointer=steering(); state=newMatch(); debt=0; cpu=null; paused=false;
+  pointer=steering(); state=newMatch(); debt=0; cpu=null; paused=false; airSwitch=0; airOn=true; airLevel=1;
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
 }
@@ -81,6 +96,7 @@ function configureChannels({control,inputs},role) {
     const scoreChanged=shown.state.score[0]!==state.score[0]||shown.state.score[1]!==state.score[1];
     audio.play(sounds(state,shown.state,side));
     state=shown.state;
+    followAir();
     if (scoreChanged) scored();
     const stalled=shown.status==='stalled';
     if (stalled!==waiting && !finished(state) && !paused) {
@@ -110,7 +126,7 @@ function configureChannels({control,inputs},role) {
     link.open();
     pumpTimer=setInterval(()=>{
       const from=paced, to=input, direct=from[2]||to[2];
-      const shown=link.pump(fraction=>direct?to:[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]);
+      const shown=link.pump(fraction=>switched(direct?to:[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]));
       if (shown?.advanced) paced=to;
     },4);
   };
@@ -209,6 +225,8 @@ const handlers={
     session.accept(code).catch(error=>{ if (pair===session && !session.signal.aborted) ui.problem(error.message); });
   },
   scan,
+  // Flip this player's air switch.
+  air() { airSwitch^=1; },
   pause(on) {
     paused=on;
     if (mode!=='practice') link?.setPaused(on);
@@ -326,12 +344,12 @@ function frame(now) {
       const aim=n===ticks||direct?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
       const prior=state.score;
       cpu??=opponent(physics.bot,level,HZ);
-      const next=physics.step(state,[cpu.target(state),aim]);
+      const next=physics.step(state,[cpu.target(state),switched(aim)]);
       audio.play(sounds(state,next,side));
       state=next;
       if(prior!==state.score)scored();
     }
-    if (ticks) paced=input;
+    if (ticks) { paced=input; followAir(); }
     debt-=ticks*duration;
   }
   rink.render(state,side);

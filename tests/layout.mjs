@@ -79,6 +79,7 @@ async function sides(screen) {
   assert.ok(found.controls.length>=8,'every control shows: '+found.controls.length);
   for (const control of found.controls) {
     assert.ok(within(control,screen.width,screen.height)&&control.right<=found.rink.left,'control on screen beside the table: '+JSON.stringify(control));
+    assert.ok(!overlaps(control,found.status),'control clear of the status line: '+JSON.stringify({control,status:found.status}));
   }
   assert.ok(found.score.left>=found.rink.right,'score right of the table');
   assert.ok(found.far.bottom<=found.near.top,'opponent score above the player score');

@@ -58,6 +58,25 @@ try {
   }
   assert.ok(rendered.left.rms[0]>2*rendered.left.rms[1] && rendered.right.rms[1]>2*rendered.right.rms[0],'hits sound from where they happen');
 
+  // The blower spins down with the table's air: quieter and lower, and silent
+  // with the air off. Measured over its second second, once it has settled.
+  const blower=await page.evaluate(`(async()=>{
+    const {voices,HUM}=await import('./audio.mjs');
+    const out={};
+    for (const air of [1,.3,0]) {
+      const context=new OfflineAudioContext(1,88200,44100);
+      voices(context).hum(HUM,air);
+      const c=(await context.startRendering()).getChannelData(0).subarray(44100);
+      let crossings=0;
+      for (let i=1;i<c.length;i++) if ((c[i-1]<0)!==(c[i]<0)) crossings++;
+      out[air]={rms:Math.sqrt(c.reduce((s,v)=>s+v*v,0)/c.length),crossings};
+    }
+    return out;
+  })()`);
+  assert.ok(blower[1].rms>.002,`the blower hums at full air: ${JSON.stringify(blower)}`);
+  assert.ok(blower[.3].rms<.5*blower[1].rms && blower[.3].crossings<.8*blower[1].crossings,`and spins down quieter and lower: ${JSON.stringify(blower)}`);
+  assert.ok(blower[0].rms<1e-5,`and is silent with the air off: ${JSON.stringify(blower)}`);
+
   // In the game: silent until the first click, then the puck is heard.
   // Safari's audio session, which Chromium lacks, stands in as a plain object.
   await page.evaluate("Object.defineProperty(navigator,'audioSession',{value:{type:'auto'},configurable:true})");
@@ -78,7 +97,7 @@ try {
   assert.equal(await page.evaluate("localStorage.getItem('air-hockey-sound')"),'off','the choice is kept on this device');
   assert.equal(await page.evaluate('navigator.audioSession.type'),'auto','sound off gives the audio session back');
   assert.deepEqual(chromium.errors,[]);
-  console.log('Chromium audio: each table sound is audible, unclipped and dies away, louder for harder hits and placed left to right; the game is silent until the first click, then heard through an iPhone\'s silent switch, and quiet once sound is turned off');
+  console.log('Chromium audio: each table sound is audible, unclipped and dies away, louder for harder hits and placed left to right, the blower spinning down with the air; the game is silent until the first click, then heard through an iPhone\'s silent switch, and quiet once sound is turned off');
 } finally {
   await chromium.close();
   await new Promise(done=>server.close(done));

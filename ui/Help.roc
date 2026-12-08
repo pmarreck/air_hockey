@@ -18,6 +18,7 @@ Help :: [].{
 					[
 						element("h2", [id("help-title")], [text("How to play")]),
 						p([], [text("Drag anywhere on your half of the table to move your paddle. Lift your finger and the paddle lifts too, so you can hop it over the puck; set it down partly on a stuck puck to drag it out. First to seven wins. Pause stops the table, and in a match with a friend either of you can pause or play on.")]),
+						p([], [text("The Air switch turns off the table's air, and the puck drags to a stop. Either player can flip it, at any moment, and the air stays off until one of you flips it back.")]),
 						heading("Playing a friend"),
 						element(
 							"ol",

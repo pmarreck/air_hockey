@@ -16,6 +16,6 @@ export const finished = state => state.score.some(score => score >= WON_AT);
 // paddle is in the air, and carrying is 1 while the puck is caught under its
 // rim. A target is [x, y], or [x, y, 1] while no finger is on the table.
 export function newMatch() {
-  return {tick:0, score:[0,0], puck:[.61,1.17,0,.55,0],
+  return {tick:0, score:[0,0], puck:[.61,1.17,0,.55,0], air:1,
     mallets:[[.61,.34,0,0],[.61,2.0,0,0]]};
 }

@@ -27,12 +27,14 @@ export function differentBuilds({ours, theirs}) {
   }
 }
 
-// Each paddle's lifted and carrying flags count only when one is set, so a
-// match in which no paddle ever lifts hashes as it did before paddles could
-// lift, and its recorded checkpoints still hold.
+// Each paddle's lifted and carrying flags count only when one is set, and
+// the air only below full, so a match in which no paddle lifts and the air
+// stays on hashes as it did before either was possible, and its recorded
+// checkpoints still hold.
 const rawFields = s => {
-  const flags = s.mallets.flatMap(m => [m[2] ?? 0, m[3] ?? 0]);
-  return [s.tick,...s.score,...s.puck,...s.mallets.flatMap(m => [m[0],m[1]]),...(flags.some(Boolean) ? flags : [])];
+  const flags = s.mallets.flatMap(m => [m[2] ?? 0, m[3] ?? 0]), air = s.air ?? 1;
+  return [s.tick,...s.score,...s.puck,...s.mallets.flatMap(m => [m[0],m[1]]),...(flags.some(Boolean) ? flags : []),
+    ...(air < 1 ? [air] : [])];
 };
 
 // FNV-1a over the canonical state: binary64 fields in order, big-endian bytes,

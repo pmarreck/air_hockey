@@ -62,6 +62,11 @@ State :: [].{
 
 		## Whether the help card is open.
 		help : Bool,
+
+		## Whether the table's air is on, and whether this player just flipped
+		## the switch, so a change is theirs rather than the other player's.
+		air : Bool,
+		air_flipped : Bool,
 	}
 
 	Msg : [
@@ -73,6 +78,7 @@ State :: [].{
 		PauseClicked,
 		NoteToggled(Bool),
 		HelpToggled(Bool),
+		AirClicked,
 		ReloadClicked,
 		PracticeClicked,
 		HostClicked,

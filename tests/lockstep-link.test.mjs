@@ -22,7 +22,9 @@ test('packets round-trip, and malformed packets are refused', () => {
   assert.equal(broken(v => { v[2] = 3; }), null, 'count disagrees with length');
   assert.equal(broken(v => { v[9] = 6100.5; }), null, 'fractional input');
   assert.equal(broken(v => { v[10] = 23401; }), null, 'input off the table');
-  assert.equal(broken(v => { v[11] = 2; }), null, 'a lifted flag other than 0 or 1');
+  // Flags are 1 for a lifted paddle plus 2 for a set air switch: 0 to 3.
+  assert.deepEqual(broken(v => { v[11] = 3; }).inputs[0], [6100, 3400, 3], 'lifted, with the air switch set');
+  assert.equal(broken(v => { v[11] = 4; }), null, 'flags beyond lifted and the air switch');
   assert.equal(broken(v => { v[0] = -1; }), null, 'negative acknowledgment');
   assert.equal(decodePacket(new ArrayBuffer(7)), null);
   assert.equal(decodePacket('text'), null);
@@ -158,6 +160,23 @@ test('either player pauses the match for both, and resumes it for both, still in
   m.links.guest.setPaused(false);
   m.run(100);
   assert.ok(m.links.host.paused && m.links.guest.paused, 'both settle on the host\'s change');
+});
+
+test('either player turns the air off for both, in step, and back on', () => {
+  const m = match({inputMs: random => 2 + random() * 6});
+  m.run(1000);
+  // The guest flips its air switch: the switches disagree, so the air goes off.
+  m.links.guest.aim([.61, .34, 0, 1]);
+  m.run(2500);
+  const air = () => [m.links.host.pump().state.air, m.links.guest.pump().state.air];
+  assert.deepEqual(air(), [0, 0], 'the air is off on both');
+  // The host flips its switch too: they agree again, and the air comes back.
+  m.links.host.aim([.61, 2, 0, 1]);
+  m.run(2500);
+  assert.deepEqual(air(), [1, 1], 'and back on for both');
+  const [host, guest] = [checks(m.sent.host), checks(m.sent.guest)];
+  const shared = [...host].filter(([tick]) => guest.has(tick));
+  assert.ok(shared.length >= 8 && shared.every(([tick, digest]) => guest.get(tick) === digest), 'the checksums agree throughout');
 });
 
 test('the host raises the delay when latency grows and lowers it again when it recovers', () => {
