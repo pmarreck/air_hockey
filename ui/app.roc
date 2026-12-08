@@ -10,8 +10,8 @@ app [Model, Msg, init, subscriptions, update, view] {
 ## app answers with effects such as `air/play`, `air/accept` and `air/scan`.
 ## Every value crosses as Wire bytes; web/ui.mjs has the JavaScript side.
 
-import html.Html exposing [button, div, element, footer, nav, span, text]
-import html.Attribute exposing [aria, attribute, class, data, disabled, hidden, id, on_click, role, type]
+import html.Html exposing [div, footer, span, text]
+import html.Attribute exposing [aria, class, data, id, role]
 import pf.Effect
 import pf.Sub
 import pf.Wire
@@ -19,6 +19,8 @@ import Events
 import Invite
 import Lobby
 import Opponent
+import Controls
+import Scoreboard
 import Updates
 
 Mode : [Practice, Hosting, Guest]
@@ -65,6 +67,10 @@ Model : {
 
 	## Whether the table and the controls trade sides, for the other hand.
 	swapped : Bool,
+
+	## Whether the match is paused, and the status line to show on resuming.
+	paused : Bool,
+	resume_status : Str,
 }
 
 Msg : [
@@ -73,6 +79,7 @@ Msg : [
 	LevelChosen(Opponent.Level),
 	SoundClicked,
 	SwapClicked,
+	PauseClicked,
 	ReloadClicked,
 	PracticeClicked,
 	HostClicked,
@@ -124,6 +131,8 @@ init = |flags| {
 			level: Opponent.saved(lines.get(4) ?? ""),
 			sound: (lines.get(5) ?? "1") != "0",
 			swapped: (lines.get(6) ?? "0") == "1",
+			paused: Bool.False,
+			resume_status: "",
 			update: Idle,
 		},
 		[],
@@ -140,6 +149,7 @@ update = |model, msg|
 		LevelChosen(level) => ({ ..menu_closed(model), level }, [Opponent.choose(level)])
 		SoundClicked => ({ ..model, sound: !model.sound }, [Effect.send("air/sound", Wire.writer({}).bool(!model.sound).done())])
 		SwapClicked => ({ ..model, swapped: !model.swapped }, [Effect.send("air/swap", Wire.writer({}).bool(!model.swapped).done())])
+		PauseClicked => (pausing(menu_closed(model), !model.paused, "Paused. Resume when you are ready."), [Effect.send("air/pause", Wire.writer({}).bool(!model.paused).done())])
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [show_lobby(Bool.True)])
 		InstallClicked => install(menu_closed(model))
@@ -212,6 +222,7 @@ apply = |model, event|
 				(model, [])
 			}
 
+		Paused(on) => (pausing(model, on, "The other player paused the match."), [])
 		Replied(url, qr) =>
 			if model.mode == Guest and !model.connected {
 				({ ..model, invite: url, qr, lobby: Lobby.reply_ready, status: "Waiting for the host to take your reply…" }, [show_lobby(Bool.True)])
@@ -274,7 +285,15 @@ copied = |reply|
 
 ## A new mode starts from a fresh match.
 reset : Model, Mode -> Model
-reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False }
+reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False }
+
+## Pause or resume, showing `note` while paused and the status from before
+## the pause once it resumes.
+pausing : Model, Bool, Str -> Model
+pausing = |model, on, note| {
+	before = if (model.paused) model.resume_status else model.status
+	if (on) { ..model, paused: on, resume_status: before, status: note } else { ..model, paused: on, status: before }
+}
 
 practice : Model -> (Model, List(Effect(Msg)))
 practice = |model| ({ ..reset(model, Practice), status: helps, lobby: { ..model.lobby, open: Bool.False } }, [play(Practice, ""), show_lobby(Bool.False)])
@@ -377,59 +396,39 @@ view = |model| {
 			Guest => "Guest"
 		}
 	status_attributes = [id("status"), role("status")].concat(if (model.route == "") [] else [data("route", model.route)])
-	red = div([class("player red")], [span([id("red-label")], [text(red_label)]), element("output", [id("red-score")], [text(model.red.to_str())])])
-	blue = div([class("player blue")], [span([id("blue-label")], [text(blue_label)]), element("output", [id("blue-score")], [text(model.blue.to_str())])])
-	# Each player sees their own end of the table at the bottom: the guest's
-	# view is turned around. The scoreboard follows, with the opponent's
-	# score at the far end.
-	(far, near) = if (model.mode == Guest) (blue, red) else (red, blue)
 	div(
 		[class("ui")],
 		[
-			element(
-				"aside",
-				[class("controls")],
-				[
-					div([class("brand")], [element("a", [class("wordmark"), attribute("href", "https://mecha.llc/"), attribute("target", "_blank"), attribute("rel", "noopener"), aria("label", "Mecha Air Hockey: opens mecha.llc")], [span([class("maker")], [text("MECHA")]), span([class("name")], [text("AIR"), span([], [text("HOCKEY")])])]), span([id("mode")], [text(mode_name)])]),
-					button(
-						[id("menu"), type("button"), aria("expanded", if (model.menu_open) "true" else "false"), aria("controls", "match-controls"), on_click(MenuClicked)],
-						[text("Menu")],
-					),
-					nav(
-						[id("match-controls"), class(if (model.menu_open) "open" else "closed"), aria("label", "Match controls")],
-						[
-							button([id("practice"), type("button"), disabled(idle), on_click(PracticeClicked)], [text("Practice")]),
-							div(
-								[class("levels"), role("group"), aria("label", "Opponent level"), hidden(model.mode != Practice)],
-								[span([class("levels-title")], [text("Opponent")])].concat(
-									Opponent.levels.map(
-										|(level, name)|
-											button(
-												[id("level-${name}"), type("button"), aria("pressed", if (level == model.level) "true" else "false"), on_click(LevelChosen(level))],
-												[text(name)],
-											),
-									),
-								),
-							),
-							button([id("sound"), type("button"), aria("pressed", if (model.sound) "true" else "false"), on_click(SoundClicked)], [text(if (model.sound) "Sound on" else "Sound off")]),
-							button([id("swap"), type("button"), aria("pressed", if (model.swapped) "true" else "false"), on_click(SwapClicked)], [text("Swap sides")]),
-							button([id("host"), type("button"), disabled(idle), on_click(HostClicked)], [text("Host")]),
-							button([id("join"), type("button"), disabled(idle), on_click(JoinClicked)], [text("Join")]),
-							button([id("install"), type("button"), hidden(!model.install_button), on_click(InstallClicked)], [text("Install")]),
-							Updates.control(model.update, { check: UpdateClicked, reload: ReloadClicked }),
-							span([id("build")], [text(if (model.build == "") "" else "Build ${model.build}")]),
-						],
-					),
-				],
+			Controls.view(
+				{
+					mode_name,
+					idle,
+					menu_open: model.menu_open,
+					practice: model.mode == Practice,
+					playing: if (model.mode == Practice) !idle else model.connected,
+					paused: model.paused,
+					level: model.level,
+					sound: model.sound,
+					swapped: model.swapped,
+					install: model.install_button,
+					update: model.update,
+					build: model.build,
+				},
+				{
+					menu: MenuClicked,
+					pause: PauseClicked,
+					practice: PracticeClicked,
+					level: |level| LevelChosen(level),
+					sound: SoundClicked,
+					swap: SwapClicked,
+					host: HostClicked,
+					join: JoinClicked,
+					install: InstallClicked,
+					check: UpdateClicked,
+					reload: ReloadClicked,
+				},
 			),
-			div(
-				[class("scoreboard"), aria("label", "Score")],
-				[
-					div([class("far")], [far]),
-					div([class("score-title")], [text("SCORE")]),
-					div([class("near")], [near]),
-				],
-			),
+			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, guest: model.mode == Guest }),
 			footer([], [span([class("indicator"), aria("hidden", "true")], []), span(status_attributes, [text(model.status)])]),
 			lobby_view(model),
 		],
@@ -623,4 +622,12 @@ expect {
 	(quiet, effects) = update(model, SoundClicked)
 	(back, swaps) = update(model, SwapClicked)
 	model.swapped and !back.swapped and first_args(swaps) == Wire.writer({}).bool(Bool.False).done() and !fresh("0\no\nu\nr\nhard").swapped and model.sound and !quiet.sound and effect_ids(effects) == ["air/sound"] and first_args(effects) == Wire.writer({}).bool(Bool.False).done() and !fresh("0\no\nu\nr\nhard\n0").sound and fresh("0\no\nu\nr\nhard").sound
+}
+
+expect {
+	# Pausing sends the choice on and says so; the other player's resume brings back the status.
+	model = update(fresh("0\no\nu\nr\nhard"), event(ready)).0
+	(paused, effects) = update(model, PauseClicked)
+	resumed = update(paused, event(Wire.writer({}).u8(17).bool(Bool.False).done())).0
+	paused.paused and paused.status != model.status and effect_ids(effects) == ["air/pause"] and first_args(effects) == Wire.writer({}).bool(Bool.True).done() and !resumed.paused and resumed.status == model.status
 }

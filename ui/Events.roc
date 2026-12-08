@@ -27,6 +27,9 @@ Events :: [].{
 
 		## The camera read a QR code holding this text.
 		Scanned(Str),
+
+		## The other player paused (True) or resumed (False) the match.
+		Paused(Bool),
 	]
 
 	## Where a check for a newer build stands. `Ready` means a new build has
@@ -77,6 +80,7 @@ Events :: [].{
 			}
 
 			16 => one_str(rest).map_ok(|text| Scanned(text))
+			17 => one_bool(rest).map_ok(|on| Paused(on))
 			_ => Err(UnknownEvent)
 		}
 	}

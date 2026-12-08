@@ -113,6 +113,18 @@ try {
   for (const page of [host,guest]) {
     assert.equal(await page.evaluate(`window.wire.some(p=>p.type==='repair'||p.type==='snapshot')`),false);
   }
+  // Either player pauses the match for both, and either resumes it. The tick
+  // each input packet was sent at stands still while paused.
+  const sentTick="window.wire.filter(p=>p.type==='input').at(-1).values[5]";
+  await guest.evaluate("document.getElementById('pause').click()");
+  await host.wait("document.getElementById('pause').textContent==='Resume' && document.getElementById('status').textContent==='The other player paused the match.'",'the host sees the guest pause');
+  await host.evaluate('new Promise(r=>setTimeout(r,200))');
+  const frozen=await host.evaluate(sentTick);
+  await host.evaluate('new Promise(r=>setTimeout(r,600))');
+  assert.equal(await host.evaluate(sentTick),frozen,'the host\'s timeline stands still while paused');
+  await host.evaluate("document.getElementById('pause').click()");
+  await guest.wait("document.getElementById('pause').textContent==='Pause' && !document.getElementById('status').textContent.startsWith('The other player paused')",'the guest sees the host resume');
+  await host.wait(`${sentTick}>${frozen}+30`,'the match goes on');
   assert.ok(box.bottom<844&&box.width>270);
   const footerBottom=await guest.evaluate("document.querySelector('footer').getBoundingClientRect().bottom");
   assert.ok(footerBottom<=844,'connection status fits below the table');
@@ -129,9 +141,23 @@ try {
   await guest.wait('Boolean(navigator.serviceWorker.controller)','guest offline launcher');
   await guest.cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await guest.navigate(url);
-  await guest.wait("document.documentElement?.dataset.ready && document.getElementById('mode').textContent==='Practice'",'offline practice');
+  await guest.wait("document.documentElement?.dataset.ready && document.getElementById('mode').textContent==='Practice' && !document.getElementById('pause').hidden",'offline practice');
+  // Paused, the practice table stands still; resumed, play goes on. The serve
+  // keeps the puck moving through the first seconds of a match.
+  const frame="document.getElementById('table').toDataURL()", wait=ms=>guest.evaluate(`new Promise(r=>setTimeout(r,${ms}))`);
+  const moving=async()=>{ const before=await guest.evaluate(frame); await wait(300); return before!==await guest.evaluate(frame); };
+  assert.ok(await moving(),'the serve moves the puck');
+  await guest.evaluate("document.getElementById('pause').click()");
+  await guest.wait("document.getElementById('pause').textContent==='Resume' && document.getElementById('status').textContent.startsWith('Paused')",'practice paused');
+  await wait(100);
+  const still=await guest.evaluate(frame);
+  await wait(700);
+  assert.equal(await guest.evaluate(frame),still,'nothing moves while practice is paused');
+  await guest.evaluate("document.getElementById('pause').click()");
+  await guest.wait("document.getElementById('pause').textContent==='Pause'",'practice resumed');
+  assert.ok(await moving(),'play goes on after resuming');
   assert.deepEqual(errors,[]);
-  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, and offline practice');
+  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both, and offline practice that pauses');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

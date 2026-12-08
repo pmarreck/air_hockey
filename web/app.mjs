@@ -38,7 +38,7 @@ let heardShown=0;
 const SIDES_KEY='air-hockey-sides';
 const swapped=(()=>{ try { return localStorage.getItem(SIDES_KEY)==='swapped'; } catch { return false; } })();
 document.documentElement.dataset.sides=swapped?'swapped':'normal';
-let state=newMatch(), input=state.mallets[1], paced=input;
+let state=newMatch(), input=state.mallets[1], paced=input, paused=false;
 let physics, rocModules;
 let last=performance.now(), debt=0;
 
@@ -46,7 +46,7 @@ const scored=()=>ui?.score(state.score,finished(state));
 
 function reset(role) {
   pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
-  pointer=steering(); state=newMatch(); debt=0; cpu=null;
+  pointer=steering(); state=newMatch(); debt=0; cpu=null; paused=false;
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
 }
@@ -81,12 +81,13 @@ function configureChannels({control,inputs},role) {
     state=shown.state;
     if (scoreChanged) scored();
     const stalled=shown.status==='stalled';
-    if (stalled!==waiting && !finished(state)) {
+    if (stalled!==waiting && !finished(state) && !paused) {
       waiting=stalled;
       ui.waiting(stalled);
     }
   };
   link=lockstepLink({role,core:createCore(core,coreMath),now:()=>performance.now(),sendControl,sendInput,onState,
+    onPaused:on=>{paused=on;ui.paused(on);},
     onStarted:()=>{ready=true;connected();}});
   const ownLink=link;
   control.addEventListener('message',event=>{
@@ -206,6 +207,10 @@ const handlers={
     session.accept(code).catch(error=>{ if (pair===session && !session.signal.aborted) ui.problem(error.message); });
   },
   scan,
+  pause(on) {
+    paused=on;
+    if (mode!=='practice') link?.setPaused(on);
+  },
   swap(on) {
     document.documentElement.dataset.sides=on?'swapped':'normal';
     try { localStorage.setItem(SIDES_KEY,on?'swapped':'normal'); } catch {}
@@ -306,7 +311,7 @@ const duration=1000/HZ;
 const lerp=(a,b,t)=>a+(b-a)*t;
 function frame(now) {
   const elapsed=Math.min(70,now-last);last=now;
-  if (mode==='practice' && ready && physics) {
+  if (mode==='practice' && ready && physics && !paused) {
     debt+=elapsed;
     // Touch input updates once per display frame, often every second tick.
     // Spread the frame's move across its ticks so the mallet keeps an even

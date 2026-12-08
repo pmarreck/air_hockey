@@ -82,13 +82,14 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3} = {}) {
   let clock = 1000, s = seed, latencyOf = inputMs;
   const random = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
   const sessions = {}, sent = {host: [], guest: []}, controls = {host: [], guest: []}, queue = [];
+  const heardPause = {host: [], guest: []};
   const deliver = (at, to, kind, data) => queue.push({at, to, kind, data});
   const links = {};
   for (const role of ['host', 'guest']) {
     const other = role === 'host' ? 'guest' : 'host';
     const core = createCore(coreModule, coreMathModule);
     const capture = {...core, startSession: options => (sessions[role] = core.startSession(options))};
-    links[role] = lockstepLink({role, core: capture, now: () => clock,
+    links[role] = lockstepLink({role, core: capture, now: () => clock, onPaused: on => heardPause[role].push(on),
       sendControl: m => { controls[role].push(m); deliver(clock + controlMs, other, 'control', JSON.parse(JSON.stringify(m))); },
       sendInput: b => {
         sent[role].push(decodePacket(b));
@@ -106,7 +107,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3} = {}) {
     }
   };
   links.host.open(); links.guest.open();
-  return {links, sessions, sent, controls, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
+  return {links, sessions, sent, controls, heardPause, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
 }
 
 const checks = packets => new Map(packets.filter(p => p.check[0] > 0).map(p => [p.check[0], p.check[1]]));
@@ -131,6 +132,32 @@ test('two links agree on a delay, stay in step and confirm the same checksums', 
   assert.ok(compared >= 8, `compared ${compared} checksums`);
   // Jitter within one recommendation changes the delay at most once.
   assert.ok(m.controls.host.filter(c => c.type === 'delay').length <= 1, JSON.stringify(m.controls.host));
+});
+
+test('either player pauses the match for both, and resumes it for both, still in step', () => {
+  const m = match({inputMs: random => 2 + random() * 6});
+  m.run(1500);
+  m.links.guest.setPaused(true);
+  m.run(200);
+  const held = {host: m.links.host.tick, guest: m.links.guest.tick};
+  m.run(2000);
+  assert.deepEqual([m.links.host.tick, m.links.guest.tick], [held.host, held.guest], 'neither timeline moves while paused');
+  assert.ok(m.links.host.paused && m.links.guest.paused);
+  assert.deepEqual(m.heardPause, {host: [true], guest: []}, 'the host hears the guest pause');
+  m.links.host.setPaused(false);
+  m.run(3000);
+  assert.ok(!m.links.host.paused && !m.links.guest.paused);
+  assert.deepEqual(m.heardPause, {host: [true], guest: [false]}, 'the guest hears the host resume');
+  assert.ok(m.links.host.tick > held.host + 300 && Math.abs(m.links.host.tick - m.links.guest.tick) <= 3,
+    `ticks ${m.links.host.tick}, ${m.links.guest.tick} after ${held.host}`);
+  const [host, guest] = [checks(m.sent.host), checks(m.sent.guest)];
+  const after = [...host].filter(([tick]) => tick > held.host && guest.has(tick));
+  assert.ok(after.length >= 3 && after.every(([tick, digest]) => guest.get(tick) === digest), 'checksums still agree after the pause');
+  // Pressed on both sides at once, opposite ways: both settle on the host's.
+  m.links.host.setPaused(true);
+  m.links.guest.setPaused(false);
+  m.run(100);
+  assert.ok(m.links.host.paused && m.links.guest.paused, 'both settle on the host\'s change');
 });
 
 test('the host raises the delay when latency grows and lowers it again when it recovers', () => {

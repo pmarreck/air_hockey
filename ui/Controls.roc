@@ -1,0 +1,79 @@
+## The match controls beside the table: the brand, which links to its maker,
+## the menu button that shows the controls on a narrow screen, and the
+## controls themselves.
+import Events
+import Opponent
+import Updates
+import html.Html exposing [button, div, element, nav, span, text]
+import html.Attribute exposing [aria, attribute, class, disabled, hidden, id, on_click, role, type]
+
+Controls :: [].{
+
+	## What the controls show.
+	Shown : {
+		mode_name : Str,
+		idle : Bool,
+		menu_open : Bool,
+		practice : Bool,
+		playing : Bool,
+		paused : Bool,
+		level : Opponent.Level,
+		sound : Bool,
+		swapped : Bool,
+		install : Bool,
+		update : Events.UpdateState,
+		build : Str,
+	}
+
+	## The messages the controls send.
+	Messages(msg) : {
+		menu : msg,
+		pause : msg,
+		practice : msg,
+		level : Opponent.Level -> msg,
+		sound : msg,
+		swap : msg,
+		host : msg,
+		join : msg,
+		install : msg,
+		check : msg,
+		reload : msg,
+	}
+
+	view : Shown, Messages(msg) -> Html(msg)
+	view = |shown, on| {
+		pressed = |set| aria("pressed", if (set) "true" else "false")
+		wordmark = element(
+			"a",
+			[class("wordmark"), attribute("href", "https://mecha.llc/"), attribute("target", "_blank"), attribute("rel", "noopener"), aria("label", "Mecha Air Hockey: opens mecha.llc")],
+			[span([class("maker")], [text("MECHA")]), span([class("name")], [text("AIR"), span([], [text("HOCKEY")])])],
+		)
+		# A function in a record field is called through a name: on.level(x)
+		# would call a method named level.
+		choose = on.level
+		levels = Opponent.levels.map(|(level, name)| button([id("level-${name}"), type("button"), pressed(level == shown.level), on_click(choose(level))], [text(name)]))
+		element(
+			"aside",
+			[class("controls")],
+			[
+				div([class("brand")], [wordmark, span([id("mode")], [text(shown.mode_name)])]),
+				button([id("menu"), type("button"), aria("expanded", if (shown.menu_open) "true" else "false"), aria("controls", "match-controls"), on_click(on.menu)], [text("Menu")]),
+				nav(
+					[id("match-controls"), class(if (shown.menu_open) "open" else "closed"), aria("label", "Match controls")],
+					[
+						button([id("pause"), type("button"), pressed(shown.paused), hidden(!shown.playing), on_click(on.pause)], [text(if (shown.paused) "Resume" else "Pause")]),
+						button([id("practice"), type("button"), disabled(shown.idle), on_click(on.practice)], [text("Practice")]),
+						div([class("levels"), role("group"), aria("label", "Opponent level"), hidden(!shown.practice)], [span([class("levels-title")], [text("Opponent")])].concat(levels)),
+						button([id("sound"), type("button"), pressed(shown.sound), on_click(on.sound)], [text(if (shown.sound) "Sound on" else "Sound off")]),
+						button([id("swap"), type("button"), pressed(shown.swapped), on_click(on.swap)], [text("Swap sides")]),
+						button([id("host"), type("button"), disabled(shown.idle), on_click(on.host)], [text("Host")]),
+						button([id("join"), type("button"), disabled(shown.idle), on_click(on.join)], [text("Join")]),
+						button([id("install"), type("button"), hidden(!shown.install), on_click(on.install)], [text("Install")]),
+						Updates.control(shown.update, { check: on.check, reload: on.reload }),
+						span([id("build")], [text(if (shown.build == "") "" else "Build ${shown.build}")]),
+					],
+				),
+			],
+		)
+	}
+}

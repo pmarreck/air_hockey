@@ -17,6 +17,10 @@ Drag anywhere on your half of the table to steer your paddle; arrow keys work
 on a desktop when the table has focus. The first player to seven wins. The
 practice opponent has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.
+At the start and after each goal it holds back for a second and a half,
+guarding its goal, so you can get into place. **Pause** stops the table; in a
+match with a friend, either player can pause or resume for both. **Swap
+sides** moves the controls to the table's other side for the other hand.
 
 Lift your finger and your paddle lifts too: it shows half see-through, stays
 where it was, and the puck slides under it. Touch down again and it flies

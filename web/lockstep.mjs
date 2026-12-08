@@ -80,11 +80,16 @@ const validSnapshot = s => s && Array.isArray(s.state?.puck) && s.state.puck.len
 // One peer of a match. `role` is 'host' (south) or 'guest' (north). Call
 // receiveControl and receiveInput with what arrives, pump on a short timer,
 // and aim with the local touch in meters. `onState` gets each shown frame.
-export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted}) {
+// `onPaused(paused)` hears the other player pause or resume the match.
+export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted, onPaused}) {
   const side = role === 'host' ? 1 : 0, rtt = latency();
   let session = null, delay = 0, tick = 0, debt = 0, last = 0, aimed = quantize(role === 'host' ? [.61, 2] : [.61, .34]);
   let echo = 0, echoAt = 0, sentAt = -Infinity, holdUntil = 0, pings = 0, shown = null;
   let repairAsked = -Infinity, compatible = false, mismatch = null;
+  // Whether the match is paused, and the number of the last pause or resume
+  // either side made.
+  let paused = false, pauseSeq = 0;
+  const pause = on => { paused = on; if (!on) { last = now(); debt = 0; } };
   let pending = null, differentSince = null, estimateAt = 0, lead = 0, leads = [];
 
   function start(chosen) {
@@ -104,6 +109,15 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
     // The two builds, {ours, theirs}, once the other side's hello shows it
     // runs a different one; theirs is null for a build too old to say.
     get mismatch() { return mismatch; },
+    get paused() { return paused; },
+    // Pause or resume the match, here and for the other player. Each change
+    // is numbered, so presses on both sides at once settle on one state: the
+    // higher number wins, and the host's change on a tie.
+    setPaused(on) {
+      pauseSeq++;
+      pause(on);
+      sendControl({type: 'pause', paused: on, seq: pauseSeq});
+    },
     aim(target) { aimed = quantize(target); },
     // Returns false when the other side is incompatible or broke the protocol.
     receiveControl(message) {
@@ -117,6 +131,11 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
         if (role === 'host') ping();
       } else if (!compatible) {
         return false;
+      } else if (message.type === 'pause' && typeof message.paused === 'boolean' && whole(message.seq, 2 ** 40)) {
+        if (message.seq > pauseSeq || (message.seq === pauseSeq && role === 'guest')) {
+          pauseSeq = message.seq;
+          if (paused !== message.paused) { pause(message.paused); onPaused?.(message.paused); }
+        }
       } else if (message.type === 'ping' && Number.isFinite(message.at)) {
         sendControl({type: 'pong', at: message.at});
       } else if (message.type === 'pong' && role === 'host' && !session && Number.isFinite(message.at)) {
@@ -164,6 +183,9 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
       if (!session) return null;
       const t = now();
       debt += t - last; last = t;
+      // A paused match holds its timeline still and owes no time for the
+      // pause. Packets still flow, so the link stays measured and alive.
+      if (paused) debt = 0;
       let due = Math.floor(debt / TICK_MS);
       debt -= due * TICK_MS;
       if (t >= estimateAt) {
