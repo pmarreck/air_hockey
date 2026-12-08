@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {load, newCore} from './site.mjs';
-import {LEVELS, LEVEL_NAMES, opponent} from '../web/opponent.mjs';
+import {LEVELS, LEVEL_NAMES, opponent, READY} from '../web/opponent.mjs';
 
 const {newMatch, TABLE, HZ} = await load('match.mjs');
 const physics = newCore();
@@ -17,7 +17,7 @@ test('the levels run from easiest to hardest, and an unknown level plays medium'
   }
   assert.deepEqual(LEVELS.pro, {reaction: 0, speed: 6.4}, 'the hardest level is the full-strength opponent');
   const seen = [];
-  const unknown = opponent(state => { seen.push(state); return state.mallets[0]; }, 'impossible', HZ);
+  const unknown = opponent(state => { seen.push(state); return state.mallets[0]; }, 'impossible', HZ, {ready: 0});
   const states = Array.from({length: 30}, (_, tick) => ({...newMatch(), tick}));
   for (const state of states) unknown.target(state);
   assert.equal(seen.at(-1).tick, 29 - Math.round(LEVELS.medium.reaction * HZ));
@@ -26,7 +26,7 @@ test('the levels run from easiest to hardest, and an unknown level plays medium'
 test('each level decides from the table as it was its reaction time ago', () => {
   for (const name of LEVEL_NAMES) {
     const seen = [], delay = Math.round(LEVELS[name].reaction * HZ);
-    const cpu = opponent(state => { seen.push(state.tick); return state.mallets[0]; }, name, HZ);
+    const cpu = opponent(state => { seen.push(state.tick); return state.mallets[0]; }, name, HZ, {ready: 0});
     for (let tick = 0; tick < 60; tick++) cpu.target({...newMatch(), tick});
     // Until it has seen that far back, it plays from the first state.
     assert.deepEqual(seen, Array.from({length: 60}, (_, tick) => Math.max(0, tick - delay)), name);
@@ -35,7 +35,7 @@ test('each level decides from the table as it was its reaction time ago', () => 
 
 test('each level moves its paddle no faster than its speed', () => {
   for (const name of LEVEL_NAMES) {
-    const cpu = opponent(physics.bot, name, HZ);
+    const cpu = opponent(physics.bot, name, HZ, {ready: 0});
     let state = {...newMatch(), puck: [.3, .9, 1.5, -2.5, 0]}, fastest = 0;
     for (let tick = 0; tick < HZ * 4; tick++) {
       const [x, y] = state.mallets[0];
@@ -64,7 +64,7 @@ const shots = Array.from({length: 100}, () => {
 function saves(name) {
   let saved = 0;
   for (const puck of shots) {
-    const cpu = opponent(physics.bot, name, HZ);
+    const cpu = opponent(physics.bot, name, HZ, {ready: 0});
     let state = {...newMatch(), puck, mallets: [[.61, .34], parked]};
     for (let tick = 0; tick < HZ * 3 && state.score[1] === 0; tick++) state = physics.step(state, [cpu.target(state), parked]);
     if (state.score[1] === 0) saved++;
@@ -76,7 +76,7 @@ function saves(name) {
 function shotSpeed(name) {
   const speeds = [];
   for (const x of [.2, .4, .61, .8, 1]) for (const y of [.35, .55, .75, .95]) {
-    const cpu = opponent(physics.bot, name, HZ);
+    const cpu = opponent(physics.bot, name, HZ, {ready: 0});
     let state = {...newMatch(), puck: [x, y, 0, 0, 0], mallets: [[.61, .2], parked]}, fastest = 0;
     for (let tick = 0; tick < HZ * 4 && state.puck[1] <= TABLE.middleY; tick++) {
       state = physics.step(state, [cpu.target(state), parked]);
@@ -96,4 +96,23 @@ test('harder levels save more shots and shoot harder', () => {
   }
   assert.ok(saved[3] >= 95, 'the full-strength opponent saves nearly everything: ' + report);
   assert.ok(saved[0] <= 80, 'the easiest lets a fifth or more through: ' + report);
+});
+
+test('the opponent holds back at the start of a match and after each goal, guarding but not attacking', () => {
+  // A resting puck on the opponent's half, which it would otherwise go for at once.
+  const cpu = opponent(physics.bot, 'pro', HZ);
+  let state = {...newMatch(), puck: [.4, .7, 0, 0, 0]};
+  for (let tick = 0; tick < Math.round(READY * HZ); tick++) {
+    const aim = cpu.target(state);
+    assert.equal(aim[1], .34, `tick ${tick}: it guards from its home line`);
+    state = physics.step(state, [aim, parked]);
+  }
+  assert.deepEqual(state.puck.slice(0, 2), [.4, .7], 'the puck is untouched');
+  assert.ok(Math.abs(state.mallets[0][0] - .4) < .01, 'lined up with the puck, in front of its goal');
+  // Then it attacks.
+  for (let tick = 0; tick < HZ * 3 && state.puck[3] <= 0; tick++) state = physics.step(state, [cpu.target(state), parked]);
+  assert.ok(state.puck[3] > 0, 'then it shoots');
+  // A goal starts the wait again.
+  const conceded = {...state, score: [0, 1], puck: [.4, .7, 0, 0, 0], mallets: [[.61, .34, 0, 0], state.mallets[1]]};
+  assert.equal(cpu.target(conceded)[1], .34, 'it holds back again after a goal');
 });
