@@ -83,6 +83,16 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
 .score-title { color: #a9a69e; font-size: 9px; text-align: center; }
 .player output { font: 800 24px/1 ui-monospace, monospace; }
 .red { color: var(--red); } .blue { color: var(--blue); }
+/* Outside of play the scoreboard opens a note, a card over the page. */
+.scoreboard[role="button"] { cursor: pointer; }
+.note { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: #0009; }
+.note[hidden] { display: none; }
+.note-card {
+  max-width: 340px; padding: 26px 24px 20px; text-align: center;
+  border: 1px solid #53677b; border-radius: 14px; background: var(--panel); box-shadow: 0 16px 40px #000a;
+}
+.note-card p { margin: 0 0 18px; font-size: 18px; line-height: 1.45; }
+#note-close { background: #91d8ed; color: #13232d; }
 canvas {
   grid-area: table; display: block; width: 100%; height: 100%; min-height: 0;
   object-fit: contain; touch-action: none; filter: drop-shadow(0 12px 18px #0009); user-select: none;

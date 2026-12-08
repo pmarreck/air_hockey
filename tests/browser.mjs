@@ -147,17 +147,28 @@ try {
   const frame="document.getElementById('table').toDataURL()", wait=ms=>guest.evaluate(`new Promise(r=>setTimeout(r,${ms}))`);
   const moving=async()=>{ const before=await guest.evaluate(frame); await wait(300); return before!==await guest.evaluate(frame); };
   assert.ok(await moving(),'the serve moves the puck');
+  // During play the scoreboard opens nothing; a stray tap must not cover the table.
+  const note="(n=>n.hidden?null:[n.querySelector('#note-text').textContent,n.querySelector('#note-close').textContent])(document.querySelector('.note'))";
+  await guest.evaluate("document.querySelector('.scoreboard').click()");
+  await wait(100);
+  assert.equal(await guest.evaluate(note),null,'no note during play');
   await guest.evaluate("document.getElementById('pause').click()");
   await guest.wait("document.getElementById('pause').textContent==='Resume' && document.getElementById('status').textContent.startsWith('Paused')",'practice paused');
   await wait(100);
   const still=await guest.evaluate(frame);
   await wait(700);
   assert.equal(await guest.evaluate(frame),still,'nothing moves while practice is paused');
+  // Outside of play it opens the note, and the note's button closes it.
+  await guest.evaluate("document.querySelector('.scoreboard').click()");
+  await guest.wait(`${note}!==null`,'the note opens');
+  assert.deepEqual(await guest.evaluate(note),['For Stephanie, my favorite air hockey opponent, so we can play anywhere.','Merry Xmas! 🎄']);
+  await guest.evaluate("document.getElementById('note-close').click()");
+  await guest.wait(`${note}===null`,'the note closes');
   await guest.evaluate("document.getElementById('pause').click()");
   await guest.wait("document.getElementById('pause').textContent==='Pause'",'practice resumed');
   assert.ok(await moving(),'play goes on after resuming');
   assert.deepEqual(errors,[]);
-  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both, and offline practice that pauses');
+  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both, and offline practice that pauses, with the note from the scoreboard only outside of play');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

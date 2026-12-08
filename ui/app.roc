@@ -22,77 +22,13 @@ import Opponent
 import Controls
 import Scoreboard
 import Updates
+import State
 
-Mode : [Practice, Hosting, Guest]
+Mode : State.Mode
 
-Model : {
-	mode : Mode,
-	red : U64,
-	blue : U64,
-	status : Str,
-	route : Str,
-	lobby : Lobby.State,
+Model : State.Model
 
-	## The code link this device shows: the host's invite or the guest's reply.
-	invite : Str,
-	qr : Str,
-
-	## What the player pasted or scanned: an invite for a guest, a reply for
-	## the host.
-	pasted : Str,
-	scanning : Bool,
-	standalone : Bool,
-
-	## An invite or a reply the page was opened with.
-	opened_offer : Str,
-	opened_reply : Str,
-	opened_link : Str,
-	loaded : Bool,
-	failed : Bool,
-	can_prompt : Bool,
-	install_button : Bool,
-	connected : Bool,
-
-	## Whether the match controls are open on a narrow screen, where they
-	## hide behind a menu button. Wider screens always show them.
-	menu_open : Bool,
-
-	## The build this page runs, such as r29-39e22c.
-	build : Str,
-	update : Events.UpdateState,
-	level : Opponent.Level,
-
-	## Whether the table makes sound, kept on this device.
-	sound : Bool,
-
-	## Whether the table and the controls trade sides, for the other hand.
-	swapped : Bool,
-
-	## Whether the match is paused, and the status line to show on resuming.
-	paused : Bool,
-	resume_status : Str,
-}
-
-Msg : [
-	MenuClicked,
-	UpdateClicked,
-	LevelChosen(Opponent.Level),
-	SoundClicked,
-	SwapClicked,
-	PauseClicked,
-	ReloadClicked,
-	PracticeClicked,
-	HostClicked,
-	JoinClicked,
-	InstallClicked,
-	ConnectClicked,
-	ScanClicked,
-	CopyClicked,
-	Copied(List(U8)),
-	CodeTyped(Str),
-	LobbyClosed,
-	Event(List(U8)),
-]
+Msg : State.Msg
 
 helps : Str
 helps = "Drag on your half to move your paddle; lift your finger to lift it over the puck."
@@ -133,6 +69,8 @@ init = |flags| {
 			swapped: (lines.get(6) ?? "0") == "1",
 			paused: Bool.False,
 			resume_status: "",
+			over: Bool.False,
+			note: Bool.False,
 			update: Idle,
 		},
 		[],
@@ -149,6 +87,7 @@ update = |model, msg|
 		LevelChosen(level) => ({ ..menu_closed(model), level }, [Opponent.choose(level)])
 		SoundClicked => ({ ..model, sound: !model.sound }, [Effect.send("air/sound", Wire.writer({}).bool(!model.sound).done())])
 		SwapClicked => ({ ..model, swapped: !model.swapped }, [Effect.send("air/swap", Wire.writer({}).bool(!model.swapped).done())])
+		NoteToggled(open) => ({ ..model, note: open and !in_play(model) }, [])
 		PauseClicked => (pausing(menu_closed(model), !model.paused, "Paused. Resume when you are ready."), [Effect.send("air/pause", Wire.writer({}).bool(!model.paused).done())])
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [show_lobby(Bool.True)])
@@ -206,7 +145,7 @@ apply = |model, event|
 
 		Failed(message) => ({ ..model, failed: Bool.True, status: message }, [])
 		Score(red, blue, finished) => {
-			scored = { ..model, red, blue }
+			scored = { ..model, red, blue, over: finished }
 			if finished {
 				(own, other) = if (model.mode == Guest) (red, blue) else (blue, red)
 				({ ..scored, status: if (own > other) "You won." else "The other player won." }, [])
@@ -231,7 +170,7 @@ apply = |model, event|
 			}
 
 		Scanned(code) => submit({ ..model, scanning: Bool.False }, code)
-		Started => ({ ..model, connected: Bool.True, scanning: Bool.False, status: "Connected · ${helps}", lobby: { ..model.lobby, open: Bool.False } }, [show_lobby(Bool.False)])
+		Started => ({ ..model, connected: Bool.True, scanning: Bool.False, note: Bool.False, status: "Connected · ${helps}", lobby: { ..model.lobby, open: Bool.False } }, [show_lobby(Bool.False)])
 		Route(local, remote) =>
 			if model.connected {
 				routed = { ..model, route: "${local}/${remote}" }
@@ -285,14 +224,18 @@ copied = |reply|
 
 ## A new mode starts from a fresh match.
 reset : Model, Mode -> Model
-reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False }
+reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False, over: Bool.False, note: Bool.False }
+
+## Whether a match is being played right now: running, not paused, not over.
+in_play : Model -> Bool
+in_play = |model| !model.paused and !model.over and (if (model.mode == Practice) model.loaded and !model.failed else model.connected)
 
 ## Pause or resume, showing `note` while paused and the status from before
 ## the pause once it resumes.
 pausing : Model, Bool, Str -> Model
 pausing = |model, on, note| {
 	before = if (model.paused) model.resume_status else model.status
-	if (on) { ..model, paused: on, resume_status: before, status: note } else { ..model, paused: on, status: before }
+	if (on) { ..model, paused: on, resume_status: before, status: note } else { ..model, paused: on, status: before, note: Bool.False }
 }
 
 practice : Model -> (Model, List(Effect(Msg)))
@@ -428,7 +371,8 @@ view = |model| {
 					reload: ReloadClicked,
 				},
 			),
-			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, guest: model.mode == Guest }),
+			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, guest: model.mode == Guest, opens: !in_play(model) }, NoteToggled(Bool.True)),
+			Scoreboard.note(model.note, NoteToggled(Bool.False)),
 			footer([], [span([class("indicator"), aria("hidden", "true")], []), span(status_attributes, [text(model.status)])]),
 			lobby_view(model),
 		],
@@ -630,4 +574,12 @@ expect {
 	(paused, effects) = update(model, PauseClicked)
 	resumed = update(paused, event(Wire.writer({}).u8(17).bool(Bool.False).done())).0
 	paused.paused and paused.status != model.status and effect_ids(effects) == ["air/pause"] and first_args(effects) == Wire.writer({}).bool(Bool.True).done() and !resumed.paused and resumed.status == model.status
+}
+
+expect {
+	# The scoreboard opens the note only outside of play, and the note's button closes it.
+	model = update(fresh("0\no\nu\nr\nhard"), event(ready)).0
+	playing = update(model, NoteToggled(Bool.True)).0
+	paused = update(update(model, PauseClicked).0, NoteToggled(Bool.True)).0
+	!playing.note and paused.note and !update(paused, NoteToggled(Bool.False)).0.note and !update(paused, PauseClicked).0.note
 }
