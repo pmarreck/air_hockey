@@ -92,6 +92,8 @@ function spinDots(ctx,x,y,r,angle) {
 // The fastest turn drawn, in radians per second. Faster spin would alias
 // into a strobe at display frame rates, so it is shown at this rate.
 const SHOWN_SPIN=25;
+// How solid a lifted paddle looks, in the air above the table.
+const LIFTED=.5;
 
 export function table(canvas) {
   const ctx=canvas.getContext('2d'), back=document.createElement('canvas'), bg=back.getContext('2d');
@@ -120,9 +122,16 @@ export function table(canvas) {
     ctx.save();
     if (side===0) {ctx.translate(W,H);ctx.rotate(Math.PI);}
     ctx.drawImage(back,0,0,W,H);
-    for (const [i,p] of state.mallets.entries()) disc(ctx,xOf(p[0]),yOf(p[1]),TABLE.mallet*perMeter,i===0?C.red:C.blue,true);
+    // Paddles on the table, then the puck, then a paddle holding the puck
+    // under its rim, then lifted paddles, half seen-through, in the air.
+    const paddle=(p,i)=>disc(ctx,xOf(p[0]),yOf(p[1]),TABLE.mallet*perMeter,i===0?C.red:C.blue,true);
+    state.mallets.forEach((p,i)=>{ if (!p[2] && !p[3]) paddle(p,i); });
     disc(ctx,xOf(state.puck[0]),yOf(state.puck[1]),TABLE.puck*perMeter,['#464a50','#292e34','#10161c'],false);
     spinDots(ctx,xOf(state.puck[0]),yOf(state.puck[1]),TABLE.puck*perMeter,turned);
+    state.mallets.forEach((p,i)=>{ if (p[3]) paddle(p,i); });
+    ctx.globalAlpha=LIFTED;
+    state.mallets.forEach((p,i)=>{ if (p[2]) paddle(p,i); });
+    ctx.globalAlpha=1;
     ctx.restore();
   }
   function target(clientX,clientY,side) {

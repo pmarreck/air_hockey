@@ -86,6 +86,11 @@ export function voices(context) {
       burst(out, time, {frequency: 2600, q: 1.4, level: .9 * level, decay: .035});
       tone(out, time, {type: 'triangle', frequency: 950, to: 720, level: .5 * level, decay: .06});
     },
+    // A lifted paddle set down on the table: a soft, low thud.
+    land(out, time, level) {
+      burst(out, time, {type: 'lowpass', frequency: 420, level: 1.6 * level, decay: .05});
+      tone(out, time, {frequency: 95, to: 60, level: .8 * level, decay: .09});
+    },
     rail(out, time, level) {
       burst(out, time, {frequency: 750, q: .9, level: .8 * level, decay: .07});
       tone(out, time, {frequency: 170, to: 110, level: .6 * level, decay: .1});

@@ -18,6 +18,12 @@ on a desktop when the table has focus. The first player to seven wins. The
 practice opponent has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.
 
+Lift your finger and your paddle lifts too: it shows half see-through, stays
+where it was, and the puck slides under it. Touch down again and it flies
+there at its usual top speed, over the puck, and lands. Set it down partly
+over a puck stuck against a rail or in a corner and it catches the puck under
+its rim, as on a real table: drag the puck out, then lift to let it go.
+
 The table makes sound from your first touch: a clack for the paddle, a knock
 for the rails, a ringing post, the puck dropping into a goal, and the blower's
 hum, each heard from where it happened. **Sound** in the controls turns it off
@@ -121,7 +127,11 @@ with the square of the speed slow the puck. The drag is far stronger than real
 air's, a choice for a table shrunk onto a phone; the other coefficients are
 physically motivated starting values awaiting measurement from a real table.
 A puck at rest against an end wall, where no paddle can get behind it, is
-served again from that half. The constants are in
+served again from that half. A lifted paddle touches nothing. A paddle set
+down with the puck under part of it carries the puck at its own velocity until
+it lifts, when the puck slides off at that speed. A digest of the game state
+counts the paddles' lifted and carrying flags only when one is set, so the
+replays recorded before paddles could lift still pin the physics. The constants are in
 [web/physics.mjs](web/physics.mjs), and the Roc core in
 [core/Physics.roc](core/Physics.roc) reproduces them bit for bit.
 
@@ -136,7 +146,8 @@ served again from that half. The constants are in
 bit-exact parity with the JavaScript physics, recorded replay fixtures,
 lockstep peers over a simulated lossy network with desync repair, pairing
 codes from real browsers' descriptions, QR round trips and the practice
-opponent's levels. On Linux it then drives headless Chromium:
+opponent's levels, and lifting, landing and carrying on both engines, with a
+recorded replay of them. On Linux it then drives headless Chromium:
 
 - two phone-sized tabs pair and play in lockstep over injected delay and loss
   with matching checksums, then practice offline;

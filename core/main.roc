@@ -8,16 +8,24 @@ import Physics
 #   0 tick, 1 north score, 2 south score,
 #   3..7 puck x, y, vx, vy, spin,
 #   8, 9 north mallet; 10, 11 south mallet,
-#   12, 13 north target; 14, 15 south target,
-#   16, 17 the opponent's target.
+#   12, 13 north lifted and carrying; 14, 15 south lifted and carrying,
+#   16..18 north target x, y, lifted; 19..21 south target,
+#   22, 23 the opponent's target.
+# Flags cross as 0 or 1.
 
 ## Counts cross the buffer as whole numbers, so flooring converts them exactly
 ## without the float addition that rounding to nearest compiles to.
 read_count! : U64 => U64
 read_count! = |slot| Io.get!(slot).floor_to_u64_try() ?? 0
 
-read_point! : U64 => Physics.Point
-read_point! = |slot| { x: Io.get!(slot), y: Io.get!(slot + 1) }
+read_flag! : U64 => Bool
+read_flag! = |slot| Io.get!(slot) == 1.0
+
+write_flag! : U64, Bool => {}
+write_flag! = |slot, set| Io.set!(slot, if (set) 1.0 else 0.0)
+
+read_target! : U64 => Physics.Target
+read_target! = |slot| { x: Io.get!(slot), y: Io.get!(slot + 1), lifted: read_flag!(slot + 2) }
 
 write_point! : U64, Physics.Point => {}
 write_point! = |slot, point| {
@@ -25,15 +33,15 @@ write_point! = |slot, point| {
 	Io.set!(slot + 1, point.y)
 }
 
-## A state occupies twelve slots starting at `base`.
+## A state occupies sixteen slots starting at `base`.
 read_state_at! : U64 => Physics.State
 read_state_at! = |base| {
 	tick: read_count!(base),
 	north_score: read_count!(base + 1),
 	south_score: read_count!(base + 2),
 	puck: { x: Io.get!(base + 3), y: Io.get!(base + 4), vx: Io.get!(base + 5), vy: Io.get!(base + 6), spin: Io.get!(base + 7) },
-	north: read_point!(base + 8),
-	south: read_point!(base + 10),
+	north: { x: Io.get!(base + 8), y: Io.get!(base + 9), lifted: read_flag!(base + 12), carrying: read_flag!(base + 13) },
+	south: { x: Io.get!(base + 10), y: Io.get!(base + 11), lifted: read_flag!(base + 14), carrying: read_flag!(base + 15) },
 }
 
 put_state! : U64, Physics.State => {}
@@ -46,32 +54,37 @@ put_state! = |base, state| {
 	Io.set!(base + 5, state.puck.vx)
 	Io.set!(base + 6, state.puck.vy)
 	Io.set!(base + 7, state.puck.spin)
-	write_point!(base + 8, state.north)
-	write_point!(base + 10, state.south)
+	write_point!(base + 8, { x: state.north.x, y: state.north.y })
+	write_point!(base + 10, { x: state.south.x, y: state.south.y })
+	write_flag!(base + 12, state.north.lifted)
+	write_flag!(base + 13, state.north.carrying)
+	write_flag!(base + 14, state.south.lifted)
+	write_flag!(base + 15, state.south.carrying)
 }
 
 step! : () => {}
 step! = || {
 	state = read_state_at!(0)
-	put_state!(0, Physics.step!(state, read_point!(12), read_point!(14)))
+	put_state!(0, Physics.step!(state, read_target!(16), read_target!(19)))
 }
 
 bot! : () => {}
-bot! = || write_point!(16, Physics.bot!(read_state_at!(0)))
+bot! = || write_point!(22, Physics.bot!(read_state_at!(0)))
 
 Session : Lockstep.Session
 
 # Session buffer layouts, shared with web/core-wasm.mjs.
 #   start: 0 side, 1 delay, 2 freeze, 3 window.
-#   1 schedule: in 0 timeline tick, 1 x, 2 y (tenths of a millimeter).
+#   1 schedule: in 0 timeline tick, 1 x, 2 y (tenths of a millimeter), 3 lifted.
 #   2 receive: in a packet; out 0 desync.
-#   3 frame: in 0 timeline tick; out 0..11 state, 12 status, 13 confirmed tick, 14 desync.
+#   3 frame: in 0 timeline tick; out 0..15 state, 16 status, 17 confirmed tick, 18 desync.
 #   4 outgoing: out a packet.
 #   5 snapshot: out a snapshot.  6 restore: in a snapshot.
 #   7 delay: in 0 the new input delay in ticks.
 # A packet is 0 ack, 1 first, 2 count, 3 check tick, 4 check digest, then
-# count x, y pairs. A snapshot is 0..11 state, 12 host first, 13 host count,
-# 14 guest first, 15 guest count, then the host's pairs and the guest's.
+# count x, y, lifted triples. A snapshot is 0..15 state, 16 host first,
+# 17 host count, 18 guest first, 19 guest count, then the host's triples and
+# the guest's.
 
 session_new! : () => Session
 session_new! = || Lockstep.new(read_count!(0), read_count!(1), read_count!(2), read_count!(3))
@@ -79,7 +92,7 @@ session_new! = || Lockstep.new(read_count!(0), read_count!(1), read_count!(2), r
 session_event! : Session, U64 => Session
 session_event! = |session, kind|
 	match kind {
-		1 => Lockstep.schedule(session, read_count!(0), { x: Io.get!(1), y: Io.get!(2) })
+		1 => Lockstep.schedule(session, read_count!(0), read_target!(1))
 		2 => {
 			next = Lockstep.receive(session, read_packet!())
 			Io.set!(0, if (next.desync) 1.0 else 0.0)
@@ -88,9 +101,9 @@ session_event! = |session, kind|
 		3 => {
 			(next, shown) = Lockstep.frame!(session, read_count!(0))
 			put_state!(0, shown.state)
-			Io.set!(12, shown.status.to_f64())
-			Io.set!(13, next.confirmed.tick.to_f64())
-			Io.set!(14, if (next.desync) 1.0 else 0.0)
+			Io.set!(16, shown.status.to_f64())
+			Io.set!(17, next.confirmed.tick.to_f64())
+			write_flag!(18, next.desync)
 			next
 		}
 		4 => {
@@ -110,7 +123,7 @@ read_inputs! : U64, U64 => List(Lockstep.Input)
 read_inputs! = |slot, count| {
 	var $inputs = []
 	for i in 0..<count {
-		$inputs = $inputs.append({ x: Io.get!(slot + 2 * i), y: Io.get!(slot + 2 * i + 1) })
+		$inputs = $inputs.append(read_target!(slot + 3 * i))
 	}
 	$inputs
 }
@@ -119,8 +132,9 @@ write_inputs! : U64, List(Lockstep.Input) => {}
 write_inputs! = |slot, inputs| {
 	var $i = 0
 	for input in inputs {
-		Io.set!(slot + 2 * $i, input.x)
-		Io.set!(slot + 2 * $i + 1, input.y)
+		Io.set!(slot + 3 * $i, input.x)
+		Io.set!(slot + 3 * $i + 1, input.y)
+		write_flag!(slot + 3 * $i + 2, input.lifted)
 		$i = $i + 1
 	}
 }
@@ -151,14 +165,14 @@ snapshot_limit = 250
 
 read_snapshot! : () => Lockstep.Snapshot
 read_snapshot! = || {
-	host_count = read_count!(13)
-	guest_count = read_count!(15)
+	host_count = read_count!(17)
+	guest_count = read_count!(19)
 	{
 		state: read_state_at!(0),
-		host_first: read_count!(12),
-		host: read_inputs!(16, host_count),
-		guest_first: read_count!(14),
-		guest: read_inputs!(16 + 2 * host_count, guest_count),
+		host_first: read_count!(16),
+		host: read_inputs!(20, host_count),
+		guest_first: read_count!(18),
+		guest: read_inputs!(20 + 3 * host_count, guest_count),
 	}
 }
 
@@ -167,10 +181,10 @@ write_snapshot! = |snap| {
 	host = snap.host.take_first(snapshot_limit)
 	guest = snap.guest.take_first(snapshot_limit)
 	put_state!(0, snap.state)
-	Io.set!(12, snap.host_first.to_f64())
-	Io.set!(13, host.len().to_f64())
-	Io.set!(14, snap.guest_first.to_f64())
-	Io.set!(15, guest.len().to_f64())
-	write_inputs!(16, host)
-	write_inputs!(16 + 2 * host.len(), guest)
+	Io.set!(16, snap.host_first.to_f64())
+	Io.set!(17, host.len().to_f64())
+	Io.set!(18, snap.guest_first.to_f64())
+	Io.set!(19, guest.len().to_f64())
+	write_inputs!(20, host)
+	write_inputs!(20 + 3 * host.len(), guest)
 }

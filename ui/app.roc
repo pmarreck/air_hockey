@@ -84,7 +84,7 @@ Msg : [
 ]
 
 helps : Str
-helps = "Drag on your half to move your paddle."
+helps = "Drag on your half to move your paddle; lift your finger to lift it over the puck."
 
 ## Flags are five lines: "1" when running as an installed app, the page's
 ## origin, its URL, which may carry an invite or a reply, the build's
@@ -384,7 +384,7 @@ view = |model| {
 				"aside",
 				[class("controls")],
 				[
-					div([class("brand")], [span([class("wordmark")], [text("AIR"), span([], [text("HOCKEY")])]), span([id("mode")], [text(mode_name)])]),
+					div([class("brand")], [span([class("wordmark"), aria("label", "Mecha Air Hockey")], [span([class("maker")], [text("MECHA")]), span([class("name")], [text("AIR"), span([], [text("HOCKEY")])])]), span([id("mode")], [text(mode_name)])]),
 					button(
 						[id("menu"), type("button"), aria("expanded", if (model.menu_open) "true" else "false"), aria("controls", "match-controls"), on_click(MenuClicked)],
 						[text("Menu")],

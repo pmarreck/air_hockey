@@ -45,7 +45,8 @@ export function struck(puck, mallets) {
 
 // The sounds between two states, for the player on `side` (0 or 1, the index
 // of their paddle and score). Each is {kind, strength, x}: kind is paddle,
-// post, rail, goal, won or lost; strength is in m/s for a hit, and for a goal
+// post, rail, land (a lifted paddle set down), goal, won or lost; strength is
+// in m/s for a hit, and for a goal
 // says whose it was (1 for this player's, -1 for the other's); x is where
 // across the table, in meters, from this player's left.
 export function sounds(before, after, side) {
@@ -64,6 +65,12 @@ export function sounds(before, after, side) {
   // jumps there rather than being hit.
   const moved = Math.hypot(after.puck[0] - before.puck[0], after.puck[1] - before.puck[1]);
   if (moved > JUMP * Math.max(1, after.tick - before.tick)) return heard;
+  after.mallets.forEach((mallet, i) => {
+    if (before.mallets[i][2] && !mallet[2]) heard.push({kind: 'land', strength: 1, x: across(mallet[0])});
+  });
+  // A puck held under a paddle's rim turns whenever the paddle does: those
+  // are the paddle's moves, not hits.
+  if (before.mallets.some(mallet => mallet[3]) || after.mallets.some(mallet => mallet[3])) return heard;
   const strength = impulse(before.puck, after.puck);
   if (strength >= QUIET) heard.push({kind: struck(after.puck, after.mallets), strength, x: across(after.puck[0])});
   return heard;

@@ -68,6 +68,25 @@ test('a puck at rest against a rail, or gliding slowly, makes no sound', () => {
   assert.deepEqual(play([TABLE.puck + .2, 1.17, 0, .1, 0], 240), []);
 });
 
+test('a lifted paddle set down is heard landing, and a puck carried under it makes no hit sounds', () => {
+  // Lifted beside a resting puck, the paddle comes down partly over it.
+  const lifted = [[.15, .34, 0, 0], [.7, 1.9, 1, 0]];
+  let state = {...newMatch(), puck: [.6, 1.85, 0, 0, 0], mallets: lifted};
+  const heard = [];
+  const tick = target => {
+    const next = physics.step(state, [parked[0], target]);
+    heard.push(...sounds(state, next, 1));
+    state = next;
+  };
+  tick([.65, 1.9]);
+  assert.equal(state.mallets[1][3], 1, 'it holds the puck');
+  assert.deepEqual(heard.map(s => s.kind), ['land']);
+  // Dragged back and forth, the puck turns with it, silently.
+  for (const target of [[.4, 1.6], [.9, 1.9], [.5, 1.5], [.8, 2.0]]) for (let n = 0; n < 20; n++) tick(target);
+  assert.equal(state.mallets[1][3], 1, 'still holding it');
+  assert.deepEqual(heard.map(s => s.kind), ['land']);
+});
+
 test('a goal is heard as the player\'s own or the other\'s, and the last one as the match\'s end', () => {
   const before = {...newMatch(), score: [2, 6]};
   const near = {...before, score: [2, 7], puck: [.61, .52, 0, .5, 0]};

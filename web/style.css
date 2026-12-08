@@ -47,8 +47,10 @@ main {
 }
 .controls { display: contents; }
 .brand { grid-area: brand; display: grid; gap: 2px; align-self: center; }
-.wordmark { font: italic 900 clamp(16px, 5vw, 23px)/1 system-ui, sans-serif; letter-spacing: -.065em; }
-.wordmark span { color: var(--red); }
+/* MECHA, the maker, sits above AIR HOCKEY in the same type, flush with its end. */
+.wordmark { display: grid; width: max-content; font: italic 900 clamp(16px, 5vw, 23px)/1 system-ui, sans-serif; letter-spacing: -.065em; }
+.wordmark .maker { justify-self: end; color: var(--blue); }
+.wordmark .name span { color: var(--red); }
 #mode { color: var(--quiet); font-size: 11px; letter-spacing: .07em; }
 #menu { grid-area: menu; align-self: center; }
 nav { display: grid; gap: 6px; }

@@ -12,8 +12,9 @@ import pf.CoreMath
 
 Lockstep :: [].{
 
-	## A mallet target in integer tenths of a millimeter, held in an F64.
-	Input : { x : F64, y : F64 }
+	## A mallet target in integer tenths of a millimeter, held in an F64, or
+	## lifted while no finger is on the table.
+	Input : { x : F64, y : F64, lifted : Bool }
 	Check : { tick : U64, digest : U64 }
 	Session : {
 		side : U64,
@@ -202,14 +203,20 @@ Lockstep :: [].{
 			state.south.x,
 			state.south.y,
 		]
-		hash = fields.fold(2166136261.U32, |h, field| fold_bytes(h, if (field == 0.0) 0 else field.to_bits(), 8))
+		# Each paddle's lifted and carrying flags count only when one is set,
+		# so a match in which no paddle ever lifts hashes as it did before
+		# paddles could lift.
+		flag = |set| if (set) 1.0 else 0.0
+		flags = [state.north.lifted, state.north.carrying, state.south.lifted, state.south.carrying]
+		all = if (flags.any(|set| set)) fields.concat(flags.map(flag)) else fields
+		hash = all.fold(2166136261.U32, |h, field| fold_bytes(h, if (field == 0.0) 0 else field.to_bits(), 8))
 		hash.to_u64()
 	}
 
 	## Meters for the simulation, divided in CoreMath. Inputs are integer
 	## tenths of a millimeter, quantized where they are sampled.
-	meters! : Input => Physics.Point
-	meters! = |q| { x: CoreMath.div!(q.x, 10000.0), y: CoreMath.div!(q.y, 10000.0) }
+	meters! : Input => Physics.Target
+	meters! = |q| { x: CoreMath.div!(q.x, 10000.0), y: CoreMath.div!(q.y, 10000.0), lifted: q.lifted }
 }
 
 repeat : Lockstep.Input, U64 -> List(Lockstep.Input)
@@ -225,10 +232,10 @@ repeat = |input, count| {
 ## tenths of a millimeter. tests/lockstep.test.mjs replays from the quantized
 ## new match, so a mismatch fails there as well as in the expect below.
 start_north : Lockstep.Input
-start_north = { x: 6100.0, y: 3400.0 }
+start_north = { x: 6100.0, y: 3400.0, lifted: Bool.False }
 
 start_south : Lockstep.Input
-start_south = { x: 6100.0, y: 20000.0 }
+start_south = { x: 6100.0, y: 20000.0, lifted: Bool.False }
 
 local_end : Lockstep.Session -> U64
 local_end = |s| s.local_base + s.local.len() - 1
@@ -326,22 +333,22 @@ expect power_of_256(7) == 72057594037927936
 expect {
 	start = Physics.new_match()
 	decoded = |q| { x: q.x / 10000.0, y: q.y / 10000.0 }
-	decoded(start_north) == start.north and decoded(start_south) == start.south
+	decoded(start_north) == { x: start.north.x, y: start.north.y } and decoded(start_south) == { x: start.south.x, y: start.south.y }
 }
-expect repeat({ x: 1.0, y: 2.0 }, 3).len() == 3
+expect repeat({ x: 1.0, y: 2.0, lifted: Bool.False }, 3).len() == 3
 expect {
 	s = Lockstep.new(1, 3, 4, 36)
-	scheduled = Lockstep.schedule(s, 5, { x: 1.0, y: 2.0 })
+	scheduled = Lockstep.schedule(s, 5, { x: 1.0, y: 2.0, lifted: Bool.False })
 	# Ticks 1..3 are prefilled; tick 8 is the sample, 4..7 repeat the last input.
 	scheduled.local.len() == 8 and local_end(scheduled) == 8
 }
 expect {
 	s = Lockstep.new(1, 3, 4, 36)
-	longer = Lockstep.schedule(Lockstep.set_delay(Lockstep.schedule(s, 1, { x: 1.0, y: 1.0 }), 6), 2, { x: 2.0, y: 2.0 })
-	shorter = Lockstep.schedule(Lockstep.set_delay(longer, 2), 3, { x: 3.0, y: 3.0 })
+	longer = Lockstep.schedule(Lockstep.set_delay(Lockstep.schedule(s, 1, { x: 1.0, y: 1.0, lifted: Bool.False }), 6), 2, { x: 2.0, y: 2.0, lifted: Bool.False })
+	shorter = Lockstep.schedule(Lockstep.set_delay(longer, 2), 3, { x: 3.0, y: 3.0, lifted: Bool.False })
 	# Tick 4 is the first sample; 5..7 repeat it and tick 8 is the second. With
 	# delay 2 the third sample would land on tick 5, which is already scheduled.
-	local_end(longer) == 8 and longer.local.get(6) == Ok({ x: 1.0, y: 1.0 }) and local_end(shorter) == 8 and shorter.last_local == { x: 2.0, y: 2.0 }
+	local_end(longer) == 8 and longer.local.get(6) == Ok({ x: 1.0, y: 1.0, lifted: Bool.False }) and local_end(shorter) == 8 and shorter.last_local == { x: 2.0, y: 2.0, lifted: Bool.False }
 }
 expect {
 	s = Lockstep.new(1, 3, 4, 36)
@@ -350,7 +357,7 @@ expect {
 }
 expect {
 	s = Lockstep.new(0, 2, 4, 36)
-	got = Lockstep.receive(s, { ack: 0, first: 1, inputs: [{ x: 1.0, y: 1.0 }, { x: 2.0, y: 2.0 }], check: { tick: 0, digest: 0 } })
-	again = Lockstep.receive(got, { ack: 1, first: 2, inputs: [{ x: 2.0, y: 2.0 }, { x: 3.0, y: 3.0 }], check: { tick: 0, digest: 0 } })
+	got = Lockstep.receive(s, { ack: 0, first: 1, inputs: [{ x: 1.0, y: 1.0, lifted: Bool.False }, { x: 2.0, y: 2.0, lifted: Bool.False }], check: { tick: 0, digest: 0 } })
+	again = Lockstep.receive(got, { ack: 1, first: 2, inputs: [{ x: 2.0, y: 2.0, lifted: Bool.False }, { x: 3.0, y: 3.0, lifted: Bool.False }], check: { tick: 0, digest: 0 } })
 	remote_known(again) == 3 and again.remote_ack == 1
 }

@@ -43,7 +43,7 @@ export fn air_cr_exp(x: f64) callconv(.c) f64 {
     return core_math.cr_exp(x);
 }
 
-const io_len = 1024;
+const io_len = 2048;
 var io: [io_len]f64 = @splat(0);
 
 export fn air_io_ptr() callconv(.c) [*]f64 {

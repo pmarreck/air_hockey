@@ -39,6 +39,7 @@ try {
       out[kind]=await measure({kind,strength:6,x:middle});
       out[kind+'-soft']=await measure({kind,strength:.5,x:middle});
     }
+    out.land=await measure({kind:'land',strength:1,x:middle});
     out.goal=await measure({kind:'goal',strength:1,x:middle});
     out.conceded=await measure({kind:'goal',strength:-1,x:middle});
     out.won=await measure({kind:'won',strength:1,x:middle},3);

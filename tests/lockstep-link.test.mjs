@@ -14,7 +14,7 @@ const coreMathModule = new WebAssembly.Module(await readFile(new URL(asset('core
 const coreModule = new WebAssembly.Module(await readFile(new URL(asset('core.wasm'))));
 
 test('packets round-trip, and malformed packets are refused', () => {
-  const packet = {ack: 12, first: 10, inputs: [[6100, 3400], [0, 23400]], check: [60, 4294967295],
+  const packet = {ack: 12, first: 10, inputs: [[6100, 3400, 0], [0, 23400, 1]], check: [60, 4294967295],
     tick: 15, sent: 1234.5, echo: 1200.25, held: 3.5};
   assert.deepEqual(decodePacket(encodePacket(packet)), packet);
   const values = new Float64Array(encodePacket(packet));
@@ -22,6 +22,7 @@ test('packets round-trip, and malformed packets are refused', () => {
   assert.equal(broken(v => { v[2] = 3; }), null, 'count disagrees with length');
   assert.equal(broken(v => { v[9] = 6100.5; }), null, 'fractional input');
   assert.equal(broken(v => { v[10] = 23401; }), null, 'input off the table');
+  assert.equal(broken(v => { v[11] = 2; }), null, 'a lifted flag other than 0 or 1');
   assert.equal(broken(v => { v[0] = -1; }), null, 'negative acknowledgment');
   assert.equal(decodePacket(new ArrayBuffer(7)), null);
   assert.equal(decodePacket('text'), null);

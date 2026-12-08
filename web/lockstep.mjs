@@ -39,11 +39,13 @@ export function latency(spanMs = 5000) {
 // Input delay: the 95th-percentile one-way latency in ticks, plus one tick.
 export const delayFor = oneWayMs => Math.min(12, Math.max(1, Math.ceil(oneWayMs / TICK_MS) + 1));
 
-// [ack, first, count, check tick, check digest, tick, sent, echo, held, x, y, ...]
+// [ack, first, count, check tick, check digest, tick, sent, echo, held,
+//  x, y, lifted, ...]: each input is a target in tenths of a millimeter and
+// 1 while the paddle is lifted.
 export function encodePacket(p) {
-  const values = new Float64Array(HEADER + 2 * p.inputs.length);
+  const values = new Float64Array(HEADER + 3 * p.inputs.length);
   values.set([p.ack, p.first, p.inputs.length, p.check[0], p.check[1], p.tick, p.sent, p.echo, p.held]);
-  p.inputs.forEach(([x, y], i) => { values[HEADER + 2 * i] = x; values[HEADER + 2 * i + 1] = y; });
+  p.inputs.forEach(([x, y, lifted], i) => values.set([x, y, lifted ? 1 : 0], HEADER + 3 * i));
   return values.buffer;
 }
 
@@ -52,14 +54,14 @@ const whole = (n, most) => Number.isInteger(n) && n >= 0 && n <= most;
 export function decodePacket(buffer) {
   if (!(buffer instanceof ArrayBuffer) || buffer.byteLength % 8 || buffer.byteLength < HEADER * 8) return null;
   const v = new Float64Array(buffer), count = v[2];
-  if (!whole(count, MAX_INPUTS) || v.length !== HEADER + 2 * count) return null;
+  if (!whole(count, MAX_INPUTS) || v.length !== HEADER + 3 * count) return null;
   if (![v[0], v[1], v[3], v[5]].every(n => whole(n, 2 ** 40)) || !whole(v[4], 0xffffffff)) return null;
   if (![v[6], v[7], v[8]].every(Number.isFinite)) return null;
   const inputs = [];
   for (let i = 0; i < count; i++) {
-    const x = v[HEADER + 2 * i], y = v[HEADER + 2 * i + 1];
-    if (!whole(x, X_LIMIT) || !whole(y, Y_LIMIT)) return null;
-    inputs.push([x, y]);
+    const [x, y, lifted] = v.subarray(HEADER + 3 * i, HEADER + 3 * i + 3);
+    if (!whole(x, X_LIMIT) || !whole(y, Y_LIMIT) || !whole(lifted, 1)) return null;
+    inputs.push([x, y, lifted]);
   }
   return {ack: v[0], first: v[1], inputs, check: [v[3], v[4]], tick: v[5], sent: v[6], echo: v[7], held: v[8]};
 }
@@ -67,10 +69,12 @@ export function decodePacket(buffer) {
 const validSnapshot = s => s && Array.isArray(s.state?.puck) && s.state.puck.length === 5 &&
   Array.isArray(s.state.score) && s.state.score.length === 2 && Array.isArray(s.state.mallets) &&
   [s.state.tick, ...s.state.score].every(n => whole(n, 2 ** 40)) &&
-  [...s.state.puck, ...s.state.mallets.flat()].every(Number.isFinite) && s.state.mallets.flat().length === 4 &&
+  s.state.mallets.length === 2 && s.state.mallets.every(m => Array.isArray(m) && m.length === 4 &&
+    Number.isFinite(m[0]) && Number.isFinite(m[1]) && whole(m[2], 1) && whole(m[3], 1)) &&
+  s.state.puck.every(Number.isFinite) &&
   whole(s.hostFirst, 2 ** 40) && whole(s.guestFirst, 2 ** 40) &&
   [s.host, s.guest].every(list => Array.isArray(list) && list.length <= 250 &&
-    list.every(p => Array.isArray(p) && p.length === 2 && whole(p[0], X_LIMIT) && whole(p[1], Y_LIMIT)));
+    list.every(p => Array.isArray(p) && p.length === 3 && whole(p[0], X_LIMIT) && whole(p[1], Y_LIMIT) && whole(p[2], 1)));
 
 // One peer of a match. `role` is 'host' (south) or 'guest' (north). Call
 // receiveControl and receiveInput with what arrives, pump on a short timer,

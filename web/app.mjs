@@ -97,8 +97,8 @@ function configureChannels({control,inputs},role) {
     if (link!==ownLink || control.readyState!=='open' || inputs.readyState!=='open') return;
     link.open();
     pumpTimer=setInterval(()=>{
-      const from=paced, to=input;
-      const shown=link.pump(fraction=>[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]);
+      const from=paced, to=input, direct=from[2]||to[2];
+      const shown=link.pump(fraction=>direct?to:[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]);
       if (shown?.advanced) paced=to;
     },4);
   };
@@ -275,7 +275,11 @@ canvas.addEventListener('pointerdown',event=>{
 canvas.addEventListener('pointermove',event=>{
   if (pointer.steers(event.pointerId)) input=rink.target(event.clientX,event.clientY,side);
 });
-for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,event=>pointer.up(event.pointerId));
+// With no finger on the table the paddle lifts where it is; it comes down
+// where the finger next touches.
+for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,event=>{
+  if (pointer.up(event.pointerId)) input=[input[0],input[1],1];
+});
 canvas.addEventListener('keydown',event=>{
   const move={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
   if (!move) return;
@@ -294,9 +298,11 @@ function frame(now) {
     // Touch input updates once per display frame, often every second tick.
     // Spread the frame's move across its ticks so the mallet keeps an even
     // speed instead of jumping on the first tick and standing still after.
-    const ticks=Math.floor(debt/duration), from=paced;
+    // A lifted paddle, or one coming down, aims straight at the finger: the
+    // in-between aims that smooth a dragged paddle would set it down early.
+    const ticks=Math.floor(debt/duration), from=paced, direct=from[2]||input[2];
     for (let n=1; n<=ticks; n++) {
-      const aim=n===ticks?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
+      const aim=n===ticks||direct?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
       const prior=state.score;
       cpu??=opponent(physics.bot,level,HZ);
       const next=physics.step(state,[cpu.target(state),aim]);

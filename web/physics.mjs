@@ -17,9 +17,12 @@ export const finished = state => state.score.some(score => score >= WON_AT);
 const substeps = 4;
 const h = 0.0020833333333333333;
 
+// A mallet is [x, y, lifted, carrying]: lifted is 1 while the paddle is in
+// the air, and carrying is 1 while the puck is caught under its rim. A target
+// is [x, y], or [x, y, 1] while no finger is on the table.
 export function newMatch() {
   return {tick:0, score:[0,0], puck:[.61,1.17,0,.55,0],
-    mallets:[[.61,.34],[.61,2.0]]};
+    mallets:[[.61,.34,0,0],[.61,2.0,0,0]]};
 }
 
 export function createPhysics(m) {
@@ -42,17 +45,30 @@ export function createPhysics(m) {
   // Finishing the move in the first substep would hit at several times that.
   const remaining = Array.from({length:substeps}, (_,slice) => mul(h,substeps-slice));
 
+  // A mallet's move in one substep: [x, y, vx, vy, lifted, carrying, landed].
+  // With no finger on the table the paddle lifts where it is, letting go of
+  // any puck under its rim. A lifted paddle flies to the next place a finger
+  // goes down at its usual top speed, over the puck, and lands when it gets
+  // there: at once on the spot it hovers over, or at the end of the tick in
+  // which it arrives.
   function striker(pos, target, side, slice) {
+    if (target[2]) return [pos[0],pos[1],0,0,1,0,0];
+    const lifted = pos[2] === 1, carrying = pos[3] === 1 ? 1 : 0;
     const x = clamp(target[0], mr, outerMallet);
     const y = side === 0 ? clamp(target[1], mr, maxNorth) : clamp(target[1], minSouth, southLimit);
     const dx = sub(x,pos[0]), dy = sub(y,pos[1]);
     const distance = length(dx,dy);
-    if (distance === 0) return [pos[0],pos[1],0,0];
-    const speed = clamp(div(distance,remaining[slice]),0,6.4);
+    if (distance === 0) return [pos[0],pos[1],0,0,0,carrying,lifted ? 1 : 0];
+    const needed = div(distance,remaining[slice]);
+    const speed = clamp(needed,0,6.4);
     const vx = mul(div(dx,distance),speed), vy = mul(div(dy,distance),speed);
     const [nextX,nextY] = move(pos[0],pos[1],vx,vy,h);
-    return [nextX,nextY,vx,vy];
+    const lands = lifted && slice === substeps - 1 && needed <= 6.4;
+    return [nextX,nextY,vx,vy,lifted && !lands ? 1 : 0,carrying,lands ? 1 : 0];
   }
+
+  // Whether the puck overlaps a paddle, so a paddle set down there holds it.
+  const under = (puck, paddle) => length(sub(puck[0],paddle[0]),sub(puck[1],paddle[1])) < malletOverlap;
 
   function hit(puck, cx, cy, cvx, cvy, clearance, restitution, grip) {
     const dx = sub(puck[0],cx), dy = sub(puck[1],cy);
@@ -90,11 +106,20 @@ export function createPhysics(m) {
   }
 
   function slide(puck, north, south) {
-    const [x,y] = move(puck[0],puck[1],puck[2],puck[3],h);
-    const decay = div(slideDecay,add(1,mul(airDrag,length(puck[2],puck[3]))));
-    let next = [x,y,mul(puck[2],decay),mul(puck[3],decay),mul(puck[4],spinDecay)];
-    next = hit(next,...north,malletOverlap,.91,MOTION.malletGrip);
-    next = hit(next,...south,malletOverlap,.91,MOTION.malletGrip);
+    const carrier = north[5] ? north : south[5] ? south : null;
+    let next;
+    if (carrier) {
+      // Held under a paddle's rim, the puck moves with the paddle.
+      const [x,y] = move(puck[0],puck[1],carrier[2],carrier[3],h);
+      next = [x,y,carrier[2],carrier[3],0];
+    } else {
+      const [x,y] = move(puck[0],puck[1],puck[2],puck[3],h);
+      const decay = div(slideDecay,add(1,mul(airDrag,length(puck[2],puck[3]))));
+      next = [x,y,mul(puck[2],decay),mul(puck[3],decay),mul(puck[4],spinDecay)];
+    }
+    // A lifted paddle passes over the puck; a carrying one holds it.
+    if (!north[4] && !north[5]) next = hit(next,north[0],north[1],north[2],north[3],malletOverlap,.91,MOTION.malletGrip);
+    if (!south[4] && !south[5]) next = hit(next,south[0],south[1],south[2],south[3],malletOverlap,.91,MOTION.malletGrip);
     for (const [px,py] of stops) next = hit(next,px,py,0,0,postOverlap,.84,MOTION.postGrip);
     if (next[0] < r) { next[0]=r; rail(next,1,0); }
     if (next[0] > right) { next[0]=right; rail(next,-1,0); }
@@ -117,18 +142,26 @@ export function createPhysics(m) {
     let {puck,mallets,score} = state;
     for (let slice=0; slice<substeps; slice++) {
       const north = striker(mallets[0],targets[0],0,slice), south = striker(mallets[1],targets[1],1,slice);
-      mallets = [north.slice(0,2),south.slice(0,2)];
+      // A paddle set down partly over the puck catches it under its rim.
+      if (north[6] && !south[5] && under(puck,north)) north[5] = 1;
+      if (south[6] && !north[5] && under(puck,south)) south[5] = 1;
       puck = slide(puck,north,south);
+      // The rim lets go of a puck that a collision pushed out from under it.
+      if (north[5] && !under(puck,north)) north[5] = 0;
+      if (south[5] && !under(puck,south)) south[5] = 0;
+      mallets = [[north[0],north[1],north[4],north[5]],[south[0],south[1],south[4],south[5]]];
       if (puck[1] < nearGoal || puck[1] > farGoal) {
         const northConceded = puck[1] < nearGoal;
         score = northConceded ? [score[0],score[1]+1] : [score[0]+1,score[1]];
         // The side that conceded serves.
         puck = serve(northConceded);
+        mallets = [[north[0],north[1],north[4],0],[south[0],south[1],south[4],0]];
         break;
       }
       // A puck at rest against an end wall, where no mallet can get behind
-      // it, would stall the game. That half's player serves it again.
-      if ((puck[1] < malletOverlap || puck[1] > deadSouth) && length(puck[2],puck[3]) < .01) {
+      // it, would stall the game. That half's player serves it again, unless
+      // a paddle holds it.
+      if (!north[5] && !south[5] && (puck[1] < malletOverlap || puck[1] > deadSouth) && length(puck[2],puck[3]) < .01) {
         puck = serve(puck[1] < middleY);
       }
     }

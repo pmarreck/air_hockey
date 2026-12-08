@@ -14,7 +14,12 @@ export function steering() {
     },
     // Whether a move of `id` steers the paddle.
     steers: id=>id===held,
-    // A press ended, was canceled or lost its capture.
-    up(id) { if (id===held) held=null; },
+    // A press ended, was canceled or lost its capture. Returns whether it was
+    // the press steering, whose end lifts the paddle.
+    up(id) {
+      if (id!==held) return false;
+      held=null;
+      return true;
+    },
   };
 }

@@ -6,21 +6,26 @@
 //   AIR_HOCKEY_PRODUCT=$(./build --no-link --print-out-paths) \
 //     node scripts/record-dense-replay.mjs tests/replay-dense-v2.json dense-v2
 //
+// With `lift` after the version, players also lift their paddles, fly them
+// over the puck and set them down partly over it, so it records lifting,
+// landing and carrying (tests/replay-lift-v2.json).
+//
 // The output is a fixture: rerun it only to create a new version, never to
 // make a failing implementation pass.
 import {readFile, writeFile} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-const [output, version] = process.argv.slice(2);
-if (!output || !version) throw new Error('usage: node scripts/record-dense-replay.mjs OUTPUT.json VERSION');
+const [output, version, mode] = process.argv.slice(2);
+if (!output || !version || (mode && mode !== 'lift')) throw new Error('usage: node scripts/record-dense-replay.mjs OUTPUT.json VERSION [lift]');
+const lifting = mode === 'lift';
 const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
 const load = name => import(pathToFileURL(join(website, name)));
 const [{compileCore}, {newMatch, createPhysics, finished, TABLE}, {digest}] =
   await Promise.all(['core.mjs', 'physics.mjs', 'protocol.mjs'].map(load));
 const physics = createPhysics(compileCore(new WebAssembly.Module(await readFile(join(website, 'core-math.wasm')))));
 
-let seed = 20261207n;
+let seed = lifting ? 20261208n : 20261207n;
 const random = () => {
   seed = (seed * 6364136223846793005n + 1442695040888963407n) & 0xffffffffffffffffn;
   return Number(seed >> 11n) / 2 ** 53;
@@ -31,23 +36,35 @@ const aim = (state, north) => {
   const [x, y] = state.puck;
   const home = north ? [TABLE.middleX, .34] : [TABLE.middleX, 2.0];
   const onSide = north ? y < TABLE.middleY : y > TABLE.middleY;
+  if (lifting) {
+    const [mx, my, up] = state.mallets[north ? 0 : 1];
+    // Lift, or while lifted come down partly over the puck to carry it.
+    if (random() < .2) return [round(mx), round(my), 1];
+    if (up && onSide && random() < .6) {
+      const angle = random() * 2 * Math.PI, reach = .06 + random() * .07;
+      return [round(x + Math.cos(angle) * reach), round(y + Math.sin(angle) * reach)];
+    }
+  }
   if (onSide && random() < .7) return [round(x + (random() - .5) * .08), round(y + (random() - .5) * .08)];
   if (random() < .3) return home;
   return [round(random() * TABLE.width), round(north ? random() * TABLE.middleY : TABLE.middleY + random() * TABLE.middleY)];
 };
 
-let state = newMatch(), contacts = 0;
+let state = newMatch(), contacts = 0, landings = 0, carried = 0;
 const spans = [], checkpoints = [[state.tick, digest(state)]];
 // Once the match is won the state stops changing, so recording ends there.
 while (state.tick < 3600 && spans.length < 400 && !finished(state)) {
   const targets = [aim(state, true), aim(state, false)], ticks = 3 + Math.floor(random() * 10);
   for (let n = 0; n < ticks; n++) {
-    const before = state.puck;
+    const before = state;
     state = physics.step(state, targets);
-    if (Math.sign(state.puck[2]) !== Math.sign(before[2]) || Math.sign(state.puck[3]) !== Math.sign(before[3])) contacts++;
+    if (Math.sign(state.puck[2]) !== Math.sign(before.puck[2]) || Math.sign(state.puck[3]) !== Math.sign(before.puck[3])) contacts++;
+    landings += state.mallets.filter((m, i) => before.mallets[i][2] && !m[2]).length;
+    if (state.mallets.some(m => m[3])) carried++;
   }
   spans.push({ticks, targets});
   checkpoints.push([state.tick, digest(state)]);
 }
 await writeFile(output, JSON.stringify({version, spans, checkpoints}) + '\n');
-console.log(`${spans.length} spans, ${state.tick} ticks, ${contacts} direction changes, score ${state.score}`);
+console.log(`${spans.length} spans, ${state.tick} ticks, ${contacts} direction changes, score ${state.score}` +
+  (lifting ? `, ${landings} landings, ${carried} ticks carrying` : ''));

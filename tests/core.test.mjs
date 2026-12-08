@@ -72,6 +72,25 @@ test('the reference and the Roc core both reproduce the dense collision replay',
   assert.deepEqual(replay(roc, newMatch(), digest, dense), dense.checkpoints);
 });
 
+// Recorded by scripts/record-dense-replay.mjs in its lift mode: paddles lift,
+// fly over the puck, land partly over it and carry it, checked after every span.
+const lift = JSON.parse(await readFile(new URL('replay-lift-v2.json', import.meta.url), 'utf8'));
+
+test('the reference and the Roc core both reproduce the lifting and carrying replay', () => {
+  assert.equal(lift.checkpoints.length, lift.spans.length + 1);
+  assert.deepEqual(replay(reference, newMatch(), digest, lift), lift.checkpoints);
+  assert.deepEqual(replay(roc, newMatch(), digest, lift), lift.checkpoints);
+  // The replay has to exercise the rules it pins.
+  let state = newMatch(), landings = 0, carrying = 0;
+  for (const {ticks, targets} of lift.spans) for (let n = 0; n < ticks; n++) {
+    const next = reference.step(state, targets);
+    landings += next.mallets.filter((m, i) => state.mallets[i][2] && !m[2]).length;
+    if (next.mallets.some(m => m[3])) carrying++;
+    state = next;
+  }
+  assert.ok(landings > 50 && carrying > 500, `${landings} landings, ${carrying} ticks carrying`);
+});
+
 test('the Roc core matches the JavaScript physics bit for bit in random play', () => {
   for (const seed of [1, 2, 3, 4]) {
     const random = generator(seed);

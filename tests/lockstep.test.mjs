@@ -24,19 +24,21 @@ function generator(seed) {
     return Number(s >> 11n) / 2 ** 53;
   };
 }
-const meters = ([x, y]) => [x / 10000, y / 10000];
+const meters = ([x, y, lifted]) => [x / 10000, y / 10000, lifted];
 const hex = n => n.toString(16).padStart(8, '0');
 
 // Seeded touches for one side, mostly small moves with occasional jumps.
 function touches(side, seed, still = false) {
   const random = generator(seed), low = side === 0 ? 0 : TABLE.middleY;
-  let at = side === 0 ? [.61, .34] : [.61, 2];
+  let at = side === 0 ? [.61, .34] : [.61, 2], lifted = false;
   return () => {
     if (still) return quantize(at);
+    // Now and then the finger leaves the table, and comes down elsewhere.
+    if (random() < .02) lifted = !lifted;
     if (random() < .08) at = [random() * TABLE.width, low + random() * TABLE.middleY];
     else at = [Math.min(TABLE.width, Math.max(0, at[0] + (random() - .5) * .03)),
       Math.min(low + TABLE.middleY, Math.max(low, at[1] + (random() - .5) * .03))];
-    return quantize(at);
+    return quantize([...at, lifted]);
   };
 }
 
