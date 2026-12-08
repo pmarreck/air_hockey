@@ -1,0 +1,84 @@
+// The table's sounds in Chromium. Each sound, rendered offline, must be
+// audible, stay below clipping and die away; hard hits must be louder than
+// soft ones, and a hit on the left must sound from the left. In the game,
+// sound must start with the player's first click and stop when turned off.
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {launchChromium} from './chromium.mjs';
+
+const product=resolve(process.env.AIR_HOCKEY_PRODUCT), root=join(product,'share','air-hockey');
+const {makeServer}=await import(pathToFileURL(join(root,'server.mjs')));
+const server=await makeServer({root:join(root,'web')});
+server.listen(0,'127.0.0.1');
+await once(server,'listening');
+const url='http://127.0.0.1:'+server.address().port;
+const chromium=await launchChromium();
+try {
+  const page=await chromium.page('',{width:1440,height:900,mobile:false});
+  await page.navigate(url);
+  await page.wait("document.documentElement?.dataset.ready && !document.getElementById('host').disabled",'startup');
+
+  // Peak level and loudness of each channel, for a sound rendered offline.
+  const rendered=await page.evaluate(`(async()=>{
+    const {voices}=await import('./audio.mjs');
+    const {TABLE}=await import('./physics.mjs');
+    const measure=async (sound,seconds=2)=>{
+      const context=new OfflineAudioContext(2,44100*seconds,44100);
+      voices(context).play(sound,0);
+      const buffer=await context.startRendering();
+      const channels=[0,1].map(n=>buffer.getChannelData(n));
+      const peak=Math.max(...channels.map(c=>c.reduce((m,v)=>Math.max(m,Math.abs(v)),0)));
+      const rms=channels.map(c=>Math.sqrt(c.reduce((s,v)=>s+v*v,0)/c.length));
+      const tail=Math.max(...channels.map(c=>c.subarray(c.length-4410).reduce((m,v)=>Math.max(m,Math.abs(v)),0)));
+      return {peak,rms,tail};
+    };
+    const middle=TABLE.middleX, out={};
+    for (const kind of ['paddle','rail','post']) {
+      out[kind]=await measure({kind,strength:6,x:middle});
+      out[kind+'-soft']=await measure({kind,strength:.5,x:middle});
+    }
+    out.goal=await measure({kind:'goal',strength:1,x:middle});
+    out.conceded=await measure({kind:'goal',strength:-1,x:middle});
+    out.won=await measure({kind:'won',strength:1,x:middle},3);
+    out.lost=await measure({kind:'lost',strength:1,x:middle},3);
+    out.left=await measure({kind:'rail',strength:6,x:.05});
+    out.right=await measure({kind:'rail',strength:6,x:TABLE.width-.05});
+    return out;
+  })()`);
+  for (const [name,{peak,tail}] of Object.entries(rendered)) {
+    assert.ok(peak>.02,`${name} is audible: peak ${peak}`);
+    assert.ok(peak<=1,`${name} does not clip: peak ${peak}`);
+    assert.ok(tail<.001,`${name} dies away: ${tail} at the end`);
+  }
+  for (const kind of ['paddle','rail','post']) {
+    assert.ok(rendered[kind].peak>2*rendered[kind+'-soft'].peak,`a hard ${kind} hit is louder than a soft one`);
+  }
+  assert.ok(rendered.left.rms[0]>2*rendered.left.rms[1] && rendered.right.rms[1]>2*rendered.right.rms[0],'hits sound from where they happen');
+
+  // In the game: silent until the first click, then the puck is heard.
+  // Safari's audio session, which Chromium lacks, stands in as a plain object.
+  await page.evaluate("Object.defineProperty(navigator,'audioSession',{value:{type:'auto'},configurable:true})");
+  await page.evaluate('new Promise(resolve=>setTimeout(resolve,1500))');
+  assert.equal(await page.evaluate('document.documentElement.dataset.heard'),undefined,'no sound before the player touches the page');
+  const box=await page.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
+  const [x,y]=[box.x+box.width/2,box.y+box.height*.85];
+  for (const type of ['mousePressed','mouseReleased']) await page.cdp('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+  await page.wait("Number(document.documentElement.dataset.heard)>0",'the puck is heard after a click',20000);
+  assert.equal(await page.evaluate('navigator.audioSession.type'),'playback','sound plays through an iPhone\'s silent switch');
+  // Turned off, the table goes quiet and stays quiet.
+  assert.equal(await page.evaluate("document.getElementById('sound').getAttribute('aria-pressed')"),'true');
+  await page.evaluate("document.getElementById('sound').click()");
+  await page.wait("document.getElementById('sound').getAttribute('aria-pressed')==='false'",'sound off');
+  const quiet=Number(await page.evaluate('document.documentElement.dataset.heard'));
+  await page.evaluate('new Promise(resolve=>setTimeout(resolve,4000))');
+  assert.equal(Number(await page.evaluate('document.documentElement.dataset.heard')),quiet,'nothing is heard while sound is off');
+  assert.equal(await page.evaluate("localStorage.getItem('air-hockey-sound')"),'off','the choice is kept on this device');
+  assert.equal(await page.evaluate('navigator.audioSession.type'),'auto','sound off gives the audio session back');
+  assert.deepEqual(chromium.errors,[]);
+  console.log('Chromium audio: each table sound is audible, unclipped and dies away, louder for harder hits and placed left to right; the game is silent until the first click, then heard through an iPhone\'s silent switch, and quiet once sound is turned off');
+} finally {
+  await chromium.close();
+  await new Promise(done=>server.close(done));
+}

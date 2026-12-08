@@ -19,6 +19,12 @@ on a desktop when the table has focus. The first player to seven wins. The
 practice opponent has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.
 
+The table makes sound from your first touch: a clack for the paddle, a knock
+for the rails, a ringing post, the puck dropping into a goal, and the blower's
+hum, each heard from where it happened. **Sound** in the controls turns it off
+or on. With sound on, the game plays even when an iPhone is set to silent, as
+a music app does.
+
 To play someone nearby, both devices join the same Wi-Fi, then:
 
 1. One player chooses **Host**. Their screen shows an invite as a QR code.
@@ -43,6 +49,12 @@ goals are twice regulation size so a paddle shows around a fingertip.
 - **Interface in Roc on Joy.** The controls, scoreboard and pairing lobby are a
   [Joy](https://github.com/niclas-ahden/joy) app, Roc in the Elm architecture,
   compiled to its own Wasm module.
+- **Sound without recordings.** Every sound is synthesized in Web Audio from
+  noise and tones ([web/audio.mjs](web/audio.mjs)). Hits are read from
+  successive game states ([web/sounds.mjs](web/sounds.mjs)): between
+  collisions the puck keeps its direction, so a turn or a gain in speed is a
+  hit, as hard as the change in its velocity. The simulation never knows
+  sound exists.
 - **JavaScript at the edges.** The Canvas renderer, touch input, WebRTC,
   pairing codes, the camera and the offline service worker are plain ES
   modules with no build step. A JavaScript copy of the physics is kept as the
@@ -132,6 +144,8 @@ opponent's levels. On Linux it then drives headless Chromium:
 - the layout at phone, tablet, desktop and sideways-phone sizes;
 - an installed copy updating itself to a newly served build;
 - two pages pairing by camera alone, through Chromium's fake camera;
+- each sound audible, unclipped, louder for harder hits and placed left to
+  right, and the game silent until the first click and once sound is off;
 - the site served under a path, as GitHub Pages serves it;
 - each player's browser in its own network namespace, pairing on one virtual
   network and failing with a reason on two

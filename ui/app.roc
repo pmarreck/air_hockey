@@ -19,6 +19,7 @@ import Events
 import Invite
 import Lobby
 import Opponent
+import Updates
 
 Mode : [Practice, Hosting, Guest]
 
@@ -58,12 +59,16 @@ Model : {
 	build : Str,
 	update : Events.UpdateState,
 	level : Opponent.Level,
+
+	## Whether the table makes sound, kept on this device.
+	sound : Bool,
 }
 
 Msg : [
 	MenuClicked,
 	UpdateClicked,
 	LevelChosen(Opponent.Level),
+	SoundClicked,
 	ReloadClicked,
 	PracticeClicked,
 	HostClicked,
@@ -113,6 +118,7 @@ init = |flags| {
 			menu_open: Bool.False,
 			build: lines.get(3) ?? "",
 			level: Opponent.saved(lines.get(4) ?? ""),
+			sound: (lines.get(5) ?? "1") != "0",
 			update: Idle,
 		},
 		[],
@@ -123,10 +129,11 @@ update : Model, Msg -> (Model, List(Effect(Msg)))
 update = |model, msg|
 	match msg {
 		MenuClicked => ({ ..model, menu_open: !model.menu_open }, [])
-		UpdateClicked => ({ ..menu_closed(model), update: Checking }, [check_update])
-		ReloadClicked => (model, [reload])
+		UpdateClicked => ({ ..menu_closed(model), update: Checking }, [Updates.check({})])
+		ReloadClicked => (model, [Updates.reload({})])
 		PracticeClicked => practice(menu_closed(model))
 		LevelChosen(level) => ({ ..menu_closed(model), level }, [Opponent.choose(level)])
+		SoundClicked => ({ ..model, sound: !model.sound }, [Effect.send("air/sound", Wire.writer({}).bool(!model.sound).done())])
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [show_lobby(Bool.True)])
 		InstallClicked => install(menu_closed(model))
@@ -341,12 +348,6 @@ copy = |content| Effect.call("air/copy", Wire.writer({}).str(content).done(), |r
 prompt_install : Effect(Msg)
 prompt_install = Effect.send("air/install", [])
 
-check_update : Effect(Msg)
-check_update = Effect.send("air/check-update", [])
-
-reload : Effect(Msg)
-reload = Effect.send("air/reload", [])
-
 subscriptions : Model -> List(Sub(Msg))
 subscriptions = |_| [Sub.listen("air/events", [], |bytes| Event(bytes))]
 
@@ -404,10 +405,11 @@ view = |model| {
 									),
 								),
 							),
+							button([id("sound"), type("button"), aria("pressed", if (model.sound) "true" else "false"), on_click(SoundClicked)], [text(if (model.sound) "Sound on" else "Sound off")]),
 							button([id("host"), type("button"), disabled(idle), on_click(HostClicked)], [text("Host")]),
 							button([id("join"), type("button"), disabled(idle), on_click(JoinClicked)], [text("Join")]),
 							button([id("install"), type("button"), hidden(!model.install_button), on_click(InstallClicked)], [text("Install")]),
-							update_button(model.update),
+							Updates.control(model.update, { check: UpdateClicked, reload: ReloadClicked }),
 							span([id("build")], [text(if (model.build == "") "" else "Build ${model.build}")]),
 						],
 					),
@@ -443,16 +445,6 @@ lobby_view = |model|
 		},
 		{ closed: LobbyClosed, scan: ScanClicked, copy: CopyClicked, connect: ConnectClicked, install: InstallClicked, typed: |text| CodeTyped(text) },
 	)
-
-## The update control: it checks for a newer build, and once one has
-## installed it reloads into it.
-update_button : Events.UpdateState -> Html(Msg)
-update_button = |state|
-	match state {
-		Ready => button([id("update"), class("ready"), type("button"), on_click(ReloadClicked)], [text("Reload to update")])
-		Checking => button([id("update"), type("button"), disabled(Bool.True)], [text("Checking…")])
-		_ => button([id("update"), type("button"), on_click(UpdateClicked)], [text("Check for update")])
-	}
 
 # Tests drive update with messages and inspect the effects as data.
 fresh : Str -> Model
@@ -616,4 +608,11 @@ expect {
 	model = update(fresh("0\no\nu\nr1-abcdef\nhard"), event(ready)).0
 	(chosen, effects) = update(model, LevelChosen(Easy))
 	model.level == Hard and chosen.level == Easy and effect_ids(effects) == ["air/level"] and first_args(effects) == Wire.writer({}).u8(0).done() and fresh("0\no\nu\nr\nunknown").level == Medium
+}
+
+expect {
+	# Sound is on unless this device saved it off; the toggle sends the new setting.
+	model = update(fresh("0\no\nu\nr1-abcdef\nhard\n1"), event(ready)).0
+	(quiet, effects) = update(model, SoundClicked)
+	model.sound and !quiet.sound and effect_ids(effects) == ["air/sound"] and first_args(effects) == Wire.writer({}).bool(Bool.False).done() and !fresh("0\no\nu\nr\nhard\n0").sound and fresh("0\no\nu\nr\nhard").sound
 }

@@ -9,6 +9,8 @@ import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
 import {qrImage} from './qr.mjs';
 import {scanQr} from './scan.mjs';
+import {sounds} from './sounds.mjs';
+import {tableAudio} from './audio.mjs';
 import {LEVEL_NAMES,opponent} from './opponent.mjs';
 import {steering} from './steer.mjs';
 import {table} from './table.mjs';
@@ -23,6 +25,13 @@ let ui, installEvent, pair, link=null, pumpTimer=0, waiting=false, pointer=steer
 const LEVEL_KEY='air-hockey-level';
 let level=(()=>{ try { return LEVEL_NAMES.includes(localStorage.getItem(LEVEL_KEY))?localStorage.getItem(LEVEL_KEY):'medium'; } catch { return 'medium'; } })();
 let cpu=null;
+// Sound, on unless the player turned it off on this device.
+const SOUND_KEY='air-hockey-sound';
+const audio=tableAudio((()=>{ try { return localStorage.getItem(SOUND_KEY)!=='off'; } catch { return true; } })());
+// Browsers allow sound once the player touches, clicks or presses a key.
+for (const type of ['pointerdown','touchend','keydown']) addEventListener(type,()=>audio.gesture(),{capture:true,passive:true});
+addEventListener('visibilitychange',()=>audio.shown(!document.hidden));
+let heardShown=0;
 let state=newMatch(), input=state.mallets[1], paced=input;
 let physics, rocModules;
 let last=performance.now(), debt=0;
@@ -62,6 +71,7 @@ function configureChannels({control,inputs},role) {
   };
   const onState=shown=>{
     const scoreChanged=shown.state.score[0]!==state.score[0]||shown.state.score[1]!==state.score[1];
+    audio.play(sounds(state,shown.state,side));
     state=shown.state;
     if (scoreChanged) scored();
     const stalled=shown.status==='stalled';
@@ -187,6 +197,10 @@ const handlers={
     session.accept(code).catch(error=>{ if (pair===session && !session.signal.aborted) ui.problem(error.message); });
   },
   scan,
+  sound(on) {
+    audio.set(on);
+    try { localStorage.setItem(SOUND_KEY,on?'on':'off'); } catch {}
+  },
   level(name) {
     if (!LEVEL_NAMES.includes(name)) return;
     level=name; cpu=null;
@@ -285,19 +299,23 @@ function frame(now) {
       const aim=n===ticks?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
       const prior=state.score;
       cpu??=opponent(physics.bot,level,HZ);
-      state=physics.step(state,[cpu.target(state),aim]);
+      const next=physics.step(state,[cpu.target(state),aim]);
+      audio.play(sounds(state,next,side));
+      state=next;
       if(prior!==state.score)scored();
     }
     if (ticks) paced=input;
     debt-=ticks*duration;
   }
   rink.render(state,side);
+  if (audio.heard()!==heardShown) document.documentElement.dataset.heard=heardShown=audio.heard();
   requestAnimationFrame(frame);
 }
 
 try {
   ui=await mountInterface({wasm:await fetchVerified('ui.wasm',build.ui),root:$('ui'),
-    flags:[standalone?'1':'0',location.origin,location.href,build.revision,level].join('\n'),handlers});
+    flags:[standalone?'1':'0',location.origin,location.href,build.revision,level,
+      (()=>{ try { return localStorage.getItem(SOUND_KEY)==='off'?'0':'1'; } catch { return '1'; } })()].join('\n'),handlers});
   if (installEvent) ui.installOffer(true);
   // A pairing code in the address is read once, by the interface above: an
   // invite is used up by joining, and a reply goes on to the page hosting in
