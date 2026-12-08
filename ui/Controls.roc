@@ -17,6 +17,9 @@ Controls :: [].{
 		practice : Bool,
 		playing : Bool,
 		paused : Bool,
+
+		## Whether the puck is in play, the only time the air can change.
+		in_play : Bool,
 		air : Bool,
 		level : Opponent.Level,
 		sound : Bool,
@@ -65,8 +68,9 @@ Controls :: [].{
 					[id("match-controls"), class(if (shown.menu_open) "open" else "closed"), aria("label", "Match controls")],
 					[
 						button([id("pause"), type("button"), pressed(shown.paused), hidden(!shown.playing), on_click(on.pause)], [text(if (shown.paused) "Play" else "Pause")]),
-						# Either player can turn the table's air off, or back on.
-						button([id("air"), type("button"), role("switch"), aria("checked", if (shown.air) "true" else "false"), hidden(!shown.playing), on_click(on.air)], [span([class("switch"), aria("hidden", "true")], []), text("Air")]),
+						# Either player can turn the table's air off, or back on, while the puck
+						# is in play. A flip while paused would only land later, by surprise.
+						button([id("air"), type("button"), role("switch"), aria("checked", if (shown.air) "true" else "false"), hidden(!shown.playing), disabled(!shown.in_play), on_click(on.air)], [span([class("switch"), aria("hidden", "true")], []), text("Air")]),
 						button([id("help"), type("button"), aria("haspopup", "dialog"), on_click(on.help)], [text("Help")]),
 						button([id("practice"), type("button"), disabled(shown.idle), on_click(on.practice)], [text("Practice")]),
 						div([class("levels"), role("group"), aria("label", "“HI” level"), hidden(!shown.practice)], [span([class("levels-title")], [text("“HI” level")])].concat(levels)),

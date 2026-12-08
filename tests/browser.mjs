@@ -168,6 +168,10 @@ try {
   // its new size within two frames: compare frames only after that.
   const settled=()=>guest.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))');
   assert.deepEqual(await guest.evaluate("[document.getElementById('red-label').textContent,document.getElementById('pause').textContent,document.getElementById('status').textContent.startsWith('Tap the table to play “HI” (Heuristic Intelligence)')]"),['“HI”','Play',true]);
+  // The air can change only while the puck is in play, so its switch waits
+  // until then: a flip while paused would land later, by surprise.
+  const airUsable="!document.getElementById('air').disabled";
+  assert.equal(await guest.evaluate(airUsable),false,'no air switch before the first tap');
   await settled();
   assert.equal(await moving(),false,'nothing moves before the first tap');
   // Outside of play the scoreboard opens the note, and the note's button closes it.
@@ -180,7 +184,7 @@ try {
   // A tap on the table starts practice.
   const table=await guest.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
   for (const type of ['mousePressed','mouseReleased']) await guest.cdp('Input.dispatchMouseEvent',{type,x:table.x+table.width/2,y:table.y+table.height*.85,button:'left',clickCount:1});
-  await guest.wait("document.getElementById('pause').textContent==='Pause'",'a tap starts practice');
+  await guest.wait(`document.getElementById('pause').textContent==='Pause' && ${airUsable}`,'a tap starts practice, and the air switch with it');
   assert.ok(await moving(),'the serve moves the puck');
   // During play the scoreboard opens nothing; a stray tap must not cover the table.
   await guest.evaluate("document.querySelector('.scoreboard').click()");
@@ -188,13 +192,13 @@ try {
   assert.equal(await guest.evaluate(note),null,'no note during play');
   // Paused, the practice table stands still; played on, it goes on.
   await guest.evaluate("document.getElementById('pause').click()");
-  await guest.wait("document.getElementById('pause').textContent==='Play' && document.getElementById('status').textContent.startsWith('Paused')",'practice paused');
+  await guest.wait(`document.getElementById('pause').textContent==='Play' && document.getElementById('status').textContent.startsWith('Paused') && !(${airUsable})`,'practice paused, and its air switch');
   await settled();
   const still=await guest.evaluate(frame);
   await wait(700);
   assert.equal(await guest.evaluate(frame),still,'nothing moves while practice is paused');
   await guest.evaluate("document.getElementById('pause').click()");
-  await guest.wait("document.getElementById('pause').textContent==='Pause'",'practice played on');
+  await guest.wait(`document.getElementById('pause').textContent==='Pause' && ${airUsable}`,'practice played on, and its air switch');
   assert.ok(await moving(),'play goes on');
   // Help explains the game, pairing and the name “HI”, and pauses practice meanwhile.
   await guest.evaluate("document.getElementById('help').click()");

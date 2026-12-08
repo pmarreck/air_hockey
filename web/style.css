@@ -90,6 +90,8 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
   padding: 0 6px; border-color: transparent; background: transparent;
 }
 #air:hover, #sound:hover, #air:focus-visible, #sound:focus-visible { background: #ffffff0d; }
+/* Grayed out while it cannot act: the air changes only while the puck is in play. */
+#air:disabled { opacity: .4; cursor: default; background: transparent; }
 #air .switch, #sound .switch {
   order: 1; flex: none; position: relative; width: 46px; height: 28px; border-radius: 14px;
   background: #3a4654; box-shadow: inset 0 0 0 1px #9aabc055; transition: background .2s;

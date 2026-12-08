@@ -332,6 +332,7 @@ view = |model| {
 					practice: model.mode == Practice,
 					playing: if (model.mode == Practice) !idle else model.connected,
 					paused: model.paused,
+					in_play: Play.in_play(model),
 					air: model.air,
 					level: model.level,
 					sound: model.sound,

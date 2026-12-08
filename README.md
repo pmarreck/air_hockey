@@ -22,8 +22,8 @@ At the start and after each goal it holds back for a second and a half,
 guarding its goal, so you can get into place. **Pause** stops the table; in a
 match with a friend, either player can pause or resume for both. The **Air**
 switch turns off the table's air: the blower spins down over a second and the
-puck drags to a stop. Either player can flip it, and the air stays off until
-one of them flips it back. **Swap
+puck drags to a stop. Either player can flip it while the puck is in play,
+and the air stays off until one of them flips it back. **Swap
 sides** moves the controls to the table's other side for the other hand.
 
 Lift your finger and your paddle lifts too: it shows half see-through, stays
