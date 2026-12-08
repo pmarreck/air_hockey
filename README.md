@@ -149,7 +149,8 @@ bit-exact parity with the JavaScript physics, recorded replay fixtures,
 lockstep peers over a simulated lossy network with desync repair, pairing
 codes from real browsers' descriptions, QR round trips and the practice
 opponent's levels, and lifting, landing and carrying on both engines, with a
-recorded replay of them. On Linux it then drives headless Chromium:
+recorded replay of them. On Linux it then drives headless Chromium, as a sandboxed Nix build that
+Mechatron Prime runs too:
 
 - two phone-sized tabs pair and play in lockstep over injected delay and loss
   with matching checksums, then practice offline;
@@ -158,6 +159,9 @@ recorded replay of them. On Linux it then drives headless Chromium:
 - two pages pairing by camera alone, through Chromium's fake camera;
 - each sound audible, unclipped, louder for harder hits and placed left to
   right, and the game silent until the first click and once sound is off;
+- the game's sound recorded from a virtual speaker (a PulseAudio null sink):
+  silent before the first click, heard after it without clipping, and
+  silent again once sound is off;
 - the site served under a path, as GitHub Pages serves it;
 - each player's browser in its own network namespace, pairing on one virtual
   network and failing with a reason on two

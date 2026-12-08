@@ -183,8 +183,9 @@
       browser-check = pkgs.writeShellApplication {
         name = "air-hockey-browser-check";
         # util-linux and iproute2 give each player of tests/networks.mjs its
-        # own network namespace, without root.
-        runtimeInputs = [ pkgs.nodejs pkgs.util-linux pkgs.iproute2 ];
+        # own network namespace, without root. PulseAudio gives
+        # tests/speaker.mjs a virtual speaker to record Chromium's sound from.
+        runtimeInputs = [ pkgs.nodejs pkgs.util-linux pkgs.iproute2 pkgs.pulseaudio ];
         text = ''
           export AIR_HOCKEY_PRODUCT="$1" CHROMIUM=${pkgs.lib.getExe pkgs.chromium}
           node ${./tests}/browser.mjs
@@ -193,6 +194,7 @@
           node ${./tests}/camera.mjs
           node ${./tests}/subpath.mjs
           node ${./tests}/audio.mjs
+          node ${./tests}/speaker.mjs
           exec unshare --user --map-root-user --net node ${./tests}/networks.mjs
         '';
       };

@@ -34,7 +34,15 @@ export function voices(context) {
   const master = context.createDynamicsCompressor();
   master.threshold.value = -8;
   master.ratio.value = 3;
-  master.connect(context.destination);
+  // A soft limit last: sounds that overlap, a hit on a hit with the hum
+  // beneath, round off below full scale instead of clipping into crackle.
+  // Quiet sounds pass almost unchanged.
+  const headroom = context.createGain(), limit = context.createWaveShaper();
+  headroom.gain.value = .6;
+  limit.curve = Float32Array.from({length: 2049}, (_, i) => .95 * Math.tanh(2.2 * (i / 1024 - 1)) / Math.tanh(2.2));
+  // No oversampling: its filter can overshoot the curve, and the curve's
+  // ceiling is the guarantee.
+  master.connect(headroom).connect(limit).connect(context.destination);
   const white = noise(context);
   // Each burst starts somewhere else in the noise, in a fixed rotation.
   let bursts = 0;
