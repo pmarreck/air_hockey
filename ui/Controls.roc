@@ -61,9 +61,9 @@ Controls :: [].{
 				nav(
 					[id("match-controls"), class(if (shown.menu_open) "open" else "closed"), aria("label", "Match controls")],
 					[
-						button([id("pause"), type("button"), pressed(shown.paused), hidden(!shown.playing), on_click(on.pause)], [text(if (shown.paused) "Resume" else "Pause")]),
+						button([id("pause"), type("button"), pressed(shown.paused), hidden(!shown.playing), on_click(on.pause)], [text(if (shown.paused) "Play" else "Pause")]),
 						button([id("practice"), type("button"), disabled(shown.idle), on_click(on.practice)], [text("Practice")]),
-						div([class("levels"), role("group"), aria("label", "Opponent level"), hidden(!shown.practice)], [span([class("levels-title")], [text("Opponent")])].concat(levels)),
+						div([class("levels"), role("group"), aria("label", "“HI” level"), hidden(!shown.practice)], [span([class("levels-title")], [text("“HI” level")])].concat(levels)),
 						button([id("sound"), type("button"), pressed(shown.sound), on_click(on.sound)], [text(if (shown.sound) "Sound on" else "Sound off")]),
 						button([id("swap"), type("button"), pressed(shown.swapped), on_click(on.swap)], [text("Swap sides")]),
 						button([id("host"), type("button"), disabled(shown.idle), on_click(on.host)], [text("Host")]),

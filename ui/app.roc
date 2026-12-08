@@ -33,6 +33,11 @@ Msg : State.Msg
 helps : Str
 helps = "Drag on your half to move your paddle; lift your finger to lift it over the puck."
 
+## The game opens with practice waiting at its first tick, until a tap on
+## the table starts it. The practice opponent is “HI”, and not an AI.
+waiting_to_play : Str
+waiting_to_play = "Tap the table to play “HI” (Heuristic Intelligence), or Host or Join to play a friend."
+
 ## Flags are five lines: "1" when running as an installed app, the page's
 ## origin, its URL, which may carry an invite or a reply, the build's
 ## revision, and the practice opponent's level as saved on this device.
@@ -67,8 +72,8 @@ init = |flags| {
 			level: Opponent.saved(lines.get(4) ?? ""),
 			sound: (lines.get(5) ?? "1") != "0",
 			swapped: (lines.get(6) ?? "0") == "1",
-			paused: Bool.False,
-			resume_status: "",
+			paused: Bool.True,
+			resume_status: helps,
 			over: Bool.False,
 			note: Bool.False,
 			update: Idle,
@@ -88,7 +93,7 @@ update = |model, msg|
 		SoundClicked => ({ ..model, sound: !model.sound }, [Effect.send("air/sound", Wire.writer({}).bool(!model.sound).done())])
 		SwapClicked => ({ ..model, swapped: !model.swapped }, [Effect.send("air/swap", Wire.writer({}).bool(!model.swapped).done())])
 		NoteToggled(open) => ({ ..model, note: open and !in_play(model) }, [])
-		PauseClicked => (pausing(menu_closed(model), !model.paused, "Paused. Resume when you are ready."), [Effect.send("air/pause", Wire.writer({}).bool(!model.paused).done())])
+		PauseClicked => (pausing(menu_closed(model), !model.paused, "Paused. Play on when you are ready."), [Effect.send("air/pause", Wire.writer({}).bool(!model.paused).done())])
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [show_lobby(Bool.True)])
 		InstallClicked => install(menu_closed(model))
@@ -131,7 +136,7 @@ apply : Model, Events.Event -> (Model, List(Effect(Msg)))
 apply = |model, event|
 	match event {
 		Ready => {
-			loaded = { ..model, loaded: Bool.True, status: helps }
+			loaded = { ..model, loaded: Bool.True, status: waiting_to_play }
 			if model.opened_offer != "" and model.standalone {
 				start(loaded, Guest, model.opened_offer)
 			} else if model.opened_offer != "" {
@@ -328,7 +333,7 @@ view = |model| {
 	idle = !model.loaded or model.failed
 	(red_label, blue_label) =
 		match model.mode {
-			Practice => ("CPU", "YOU")
+			Practice => ("“HI”", "YOU")
 			Hosting => ("GUEST", "YOU")
 			Guest => ("YOU", "HOST")
 		}
@@ -425,7 +430,7 @@ hosting_with_invite = {
 
 expect {
 	(model, effects) = update(fresh("0\nhttps://t.example\nhttps://t.example/"), event(ready))
-	model.loaded and model.status == helps and !model.lobby.open and effects.len() == 0
+	model.loaded and model.status == waiting_to_play and !model.lobby.open and effects.len() == 0
 }
 
 expect {
@@ -568,17 +573,29 @@ expect {
 	model.swapped and !back.swapped and first_args(swaps) == Wire.writer({}).bool(Bool.False).done() and !fresh("0\no\nu\nr\nhard").swapped and model.sound and !quiet.sound and effect_ids(effects) == ["air/sound"] and first_args(effects) == Wire.writer({}).bool(Bool.False).done() and !fresh("0\no\nu\nr\nhard\n0").sound and fresh("0\no\nu\nr\nhard").sound
 }
 
+## The page reports the match going on: a tap on the waiting table, or the
+## other player resuming.
+played : List(U8)
+played = Wire.writer({}).u8(17).bool(Bool.False).done()
+
+expect {
+	# The game opens waiting for a tap on the table, which starts practice with the usual help.
+	opened = update(fresh("0\no\nu\nr\nhard"), event(ready)).0
+	started = update(opened, event(played)).0
+	opened.paused and opened.status == waiting_to_play and update(opened, NoteToggled(Bool.True)).0.note and !started.paused and started.status == helps
+}
+
 expect {
 	# Pausing sends the choice on and says so; the other player's resume brings back the status.
-	model = update(fresh("0\no\nu\nr\nhard"), event(ready)).0
+	model = update(update(fresh("0\no\nu\nr\nhard"), event(ready)).0, event(played)).0
 	(paused, effects) = update(model, PauseClicked)
-	resumed = update(paused, event(Wire.writer({}).u8(17).bool(Bool.False).done())).0
+	resumed = update(paused, event(played)).0
 	paused.paused and paused.status != model.status and effect_ids(effects) == ["air/pause"] and first_args(effects) == Wire.writer({}).bool(Bool.True).done() and !resumed.paused and resumed.status == model.status
 }
 
 expect {
 	# The scoreboard opens the note only outside of play, and the note's button closes it.
-	model = update(fresh("0\no\nu\nr\nhard"), event(ready)).0
+	model = update(update(fresh("0\no\nu\nr\nhard"), event(ready)).0, event(played)).0
 	playing = update(model, NoteToggled(Bool.True)).0
 	paused = update(update(model, PauseClicked).0, NoteToggled(Bool.True)).0
 	!playing.note and paused.note and !update(paused, NoteToggled(Bool.False)).0.note and !update(paused, PauseClicked).0.note

@@ -38,7 +38,9 @@ let heardShown=0;
 const SIDES_KEY='air-hockey-sides';
 const swapped=(()=>{ try { return localStorage.getItem(SIDES_KEY)==='swapped'; } catch { return false; } })();
 document.documentElement.dataset.sides=swapped?'swapped':'normal';
-let state=newMatch(), input=state.mallets[1], paced=input, paused=false;
+// The game opens with practice paused at its first tick; a tap on the table
+// starts it, and goes on with a paused practice.
+let state=newMatch(), input=state.mallets[1], paced=input, paused=true;
 let physics, rocModules;
 let last=performance.now(), debt=0;
 
@@ -285,6 +287,7 @@ document.addEventListener('close',event=>{
 },true);
 
 canvas.addEventListener('pointerdown',event=>{
+  if (mode==='practice' && paused && physics) { paused=false; ui.paused(false); }
   const point=rink.target(event.clientX,event.clientY,side);
   if (!pointer.down(event.pointerId,side===1 ? point[1]>=TABLE.middleY : point[1]<=TABLE.middleY)) return;
   canvas.setPointerCapture(event.pointerId);

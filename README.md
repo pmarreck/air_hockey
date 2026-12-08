@@ -3,9 +3,9 @@
 [![Mechatron Prime CI](https://img.shields.io/endpoint?url=https%3A%2F%2Fthelio-nixos.tail66c90.ts.net%2Fbadges%2Fair_hockey.json&style=for-the-badge)](https://thelio-nixos.tail66c90.ts.net/mechatron-prime/)
 
 A touch-first air hockey game for phones that two people in the same room can
-play over Wi-Fi with no server at all. Practice against the computer, or pair
-two devices by scanning each other's QR codes, and the match runs directly
-between them.
+play over Wi-Fi with no server at all. Practice against “HI”, the game's
+Heuristic Intelligence, or pair two devices by scanning each other's QR codes,
+and the match runs directly between them.
 
 **Play it at <https://pmarreck.github.io/air_hockey/>.** On an iPhone, open it in
 Safari and choose **Share → Add to Home Screen** to install it; the installed
@@ -13,9 +13,10 @@ game plays practice offline and updates itself from its menu.
 
 ## Playing
 
+The game opens with practice waiting: tap the table to start playing “HI”.
 Drag anywhere on your half of the table to steer your paddle; arrow keys work
-on a desktop when the table has focus. The first player to seven wins. The
-practice opponent has four levels: Easy, Medium, Hard and Pro. Easier levels
+on a desktop when the table has focus. The first player to seven wins. “HI”
+has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.
 At the start and after each goal it holds back for a second and a half,
 guarding its goal, so you can get into place. **Pause** stops the table; in a
