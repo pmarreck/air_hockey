@@ -78,6 +78,12 @@ try {
   await guest.wait("document.getElementById('lobby')?.open && document.getElementById('mode').textContent==='Hosting'",'guest hosting lobby');
   for (const type of ['keyDown','keyUp']) await guest.cdp('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await guest.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice'",'escape returns to practice');
+  // In practice, the close button closes a lobby opened there, as Join and
+  // Install's help open it.
+  await guest.evaluate("document.getElementById('join').click()");
+  await guest.wait("document.getElementById('lobby')?.open && document.getElementById('lobby-title').textContent==='Join a game'",'join lobby');
+  await guest.evaluate("document.querySelector('#lobby .close').click()");
+  await guest.wait("!document.getElementById('lobby').open",'the close button closes the join lobby');
   // Opened fresh, as a link from the camera app opens.
   await guest.navigate('about:blank');
   await guest.navigate(invite);

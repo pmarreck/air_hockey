@@ -264,9 +264,10 @@ install = |model|
 ## `cancel` event), or a close web/app.mjs saw the browser make without one.
 ## The dialog's `close` event itself runs later, as its own task, and
 ## something may reopen the dialog before then, so this app never waits for
-## it. Closing the lobby while still connecting abandons the connection for
-## practice, and closing it stops the camera. A close this app asked for
-## changes nothing.
+## it. The close button only reports a click, so this app always closes the
+## dialog itself; closing one already closed does nothing. Closing the lobby
+## while still connecting abandons the connection for practice, and closing it
+## stops the camera. A close this app asked for changes nothing.
 lobby_closed : Model -> (Model, List(Effect(Msg)))
 lobby_closed = |model| {
 	if !model.lobby.open {
@@ -278,7 +279,7 @@ lobby_closed = |model| {
 		(practiced, effects) = practice(closed)
 		(practiced, stop.concat(effects))
 	} else {
-		(closed, stop)
+		(closed, stop.concat([show_lobby(Bool.False)]))
 	}
 }
 
@@ -458,6 +459,14 @@ expect {
 	(hosting, _) = update(update(fresh("0\no\nu"), event(ready)).0, HostClicked)
 	(closed, effects) = update(hosting, LobbyClosed)
 	hosting.mode == Hosting and closed.mode == Practice and !closed.lobby.open and effect_ids(effects) == ["air/play", "air/lobby"]
+}
+
+expect {
+	# In practice, closing the Join form or Install's help closes the dialog too.
+	ready_model = update(fresh("0\no\nu"), event(ready)).0
+	(_, joined) = update(update(ready_model, JoinClicked).0, LobbyClosed)
+	(helped, installed) = update(update(ready_model, InstallClicked).0, LobbyClosed)
+	!helped.lobby.open and [joined, installed].all(|effects| effect_ids(effects) == ["air/lobby"] and first_args(effects) == Wire.writer({}).bool(Bool.False).done())
 }
 
 expect {
