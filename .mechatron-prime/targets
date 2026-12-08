@@ -1,7 +1,8 @@
-# Mechatron Prime CI targets (flake attributes), built for every push to yolo.
-# The site build runs every Node test in its check phase; serve-tailnet checks
-# the tailnet helper against fake daemons. The Chromium checks need network
-# namespaces outside the Nix sandbox, so ./test runs them locally and GitHub
-# Actions runs ./test before publishing to GitHub Pages.
+# Mechatron Prime CI targets (flake attributes), built for every push to yolo:
+# the complete gate. The site build runs every Node test in its check phase;
+# serve-tailnet checks the tailnet helper against fake daemons; browser runs
+# every Chromium check against the built site, in network namespaces of its
+# own inside the build sandbox.
 checks.x86_64-linux.site
 checks.x86_64-linux.serve-tailnet
+checks.x86_64-linux.browser

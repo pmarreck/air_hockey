@@ -196,6 +196,29 @@
           exec unshare --user --map-root-user --net node ${./tests}/networks.mjs
         '';
       };
+      # The browser checks as a sandboxed build, so a CI that builds the
+      # flake's checks runs them too. The sandbox has only a loopback
+      # interface, and WebRTC finds no addresses on loopback, so the checks
+      # run in a network namespace of their own with one virtual interface;
+      # tests/networks.mjs makes further namespaces inside it. Chromium gets
+      # fonts of its own.
+      browser-run = pkgs.runCommand "air-hockey-browser-run" {
+        nativeBuildInputs = [ self.packages.${system}.browser-check pkgs.util-linux pkgs.iproute2 ];
+        FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+      } ''
+        export HOME="$TMPDIR/home"
+        mkdir -p "$HOME"
+        unshare --user --map-root-user --net sh -euc '
+          ip link set lo up
+          ip link add table0 type dummy
+          ip link set table0 multicast on
+          ip addr add 10.42.0.1/24 dev table0
+          ip link set table0 up
+          ip route add default dev table0
+          air-hockey-browser-check "$1"
+        ' sh ${self.packages.${system}.default}
+        touch "$out"
+      '';
       # Publishes a built site to this machine's tailnet; see ./serve-tailnet.
       serve-tailnet = pkgs.writeShellApplication {
         name = "air-hockey-serve-tailnet";
@@ -212,11 +235,10 @@
         touch "$out"
       '';
     });
-    # The browser checks need Chromium and network namespaces outside the
-    # sandbox; ./test runs them with `nix run .#browser-check`.
     checks = each (system: { site = self.packages.${system}.default; }
       // nixpkgs.lib.optionalAttrs (self.packages.${system} ? serve-tailnet-check) {
         serve-tailnet = self.packages.${system}.serve-tailnet-check;
+        browser = self.packages.${system}.browser-run;
       });
   };
 }
