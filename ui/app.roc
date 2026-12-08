@@ -11,7 +11,7 @@ app [Model, Msg, init, subscriptions, update, view] {
 ## Every value crosses as Wire bytes; web/ui.mjs has the JavaScript side.
 
 import html.Html exposing [button, div, element, footer, nav, span, text]
-import html.Attribute exposing [aria, class, data, disabled, hidden, id, on_click, role, type]
+import html.Attribute exposing [aria, attribute, class, data, disabled, hidden, id, on_click, role, type]
 import pf.Effect
 import pf.Sub
 import pf.Wire
@@ -62,6 +62,9 @@ Model : {
 
 	## Whether the table makes sound, kept on this device.
 	sound : Bool,
+
+	## Whether the table and the controls trade sides, for the other hand.
+	swapped : Bool,
 }
 
 Msg : [
@@ -69,6 +72,7 @@ Msg : [
 	UpdateClicked,
 	LevelChosen(Opponent.Level),
 	SoundClicked,
+	SwapClicked,
 	ReloadClicked,
 	PracticeClicked,
 	HostClicked,
@@ -119,6 +123,7 @@ init = |flags| {
 			build: lines.get(3) ?? "",
 			level: Opponent.saved(lines.get(4) ?? ""),
 			sound: (lines.get(5) ?? "1") != "0",
+			swapped: (lines.get(6) ?? "0") == "1",
 			update: Idle,
 		},
 		[],
@@ -134,6 +139,7 @@ update = |model, msg|
 		PracticeClicked => practice(menu_closed(model))
 		LevelChosen(level) => ({ ..menu_closed(model), level }, [Opponent.choose(level)])
 		SoundClicked => ({ ..model, sound: !model.sound }, [Effect.send("air/sound", Wire.writer({}).bool(!model.sound).done())])
+		SwapClicked => ({ ..model, swapped: !model.swapped }, [Effect.send("air/swap", Wire.writer({}).bool(!model.swapped).done())])
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [show_lobby(Bool.True)])
 		InstallClicked => install(menu_closed(model))
@@ -384,7 +390,7 @@ view = |model| {
 				"aside",
 				[class("controls")],
 				[
-					div([class("brand")], [span([class("wordmark"), aria("label", "Mecha Air Hockey")], [span([class("maker")], [text("MECHA")]), span([class("name")], [text("AIR"), span([], [text("HOCKEY")])])]), span([id("mode")], [text(mode_name)])]),
+					div([class("brand")], [element("a", [class("wordmark"), attribute("href", "https://mecha.llc/"), attribute("target", "_blank"), attribute("rel", "noopener"), aria("label", "Mecha Air Hockey: opens mecha.llc")], [span([class("maker")], [text("MECHA")]), span([class("name")], [text("AIR"), span([], [text("HOCKEY")])])]), span([id("mode")], [text(mode_name)])]),
 					button(
 						[id("menu"), type("button"), aria("expanded", if (model.menu_open) "true" else "false"), aria("controls", "match-controls"), on_click(MenuClicked)],
 						[text("Menu")],
@@ -406,6 +412,7 @@ view = |model| {
 								),
 							),
 							button([id("sound"), type("button"), aria("pressed", if (model.sound) "true" else "false"), on_click(SoundClicked)], [text(if (model.sound) "Sound on" else "Sound off")]),
+							button([id("swap"), type("button"), aria("pressed", if (model.swapped) "true" else "false"), on_click(SwapClicked)], [text("Swap sides")]),
 							button([id("host"), type("button"), disabled(idle), on_click(HostClicked)], [text("Host")]),
 							button([id("join"), type("button"), disabled(idle), on_click(JoinClicked)], [text("Join")]),
 							button([id("install"), type("button"), hidden(!model.install_button), on_click(InstallClicked)], [text("Install")]),
@@ -612,7 +619,8 @@ expect {
 
 expect {
 	# Sound is on unless this device saved it off; the toggle sends the new setting.
-	model = update(fresh("0\no\nu\nr1-abcdef\nhard\n1"), event(ready)).0
+	model = update(fresh("0\no\nu\nr1-abcdef\nhard\n1\n1"), event(ready)).0
 	(quiet, effects) = update(model, SoundClicked)
-	model.sound and !quiet.sound and effect_ids(effects) == ["air/sound"] and first_args(effects) == Wire.writer({}).bool(Bool.False).done() and !fresh("0\no\nu\nr\nhard\n0").sound and fresh("0\no\nu\nr\nhard").sound
+	(back, swaps) = update(model, SwapClicked)
+	model.swapped and !back.swapped and first_args(swaps) == Wire.writer({}).bool(Bool.False).done() and !fresh("0\no\nu\nr\nhard").swapped and model.sound and !quiet.sound and effect_ids(effects) == ["air/sound"] and first_args(effects) == Wire.writer({}).bool(Bool.False).done() and !fresh("0\no\nu\nr\nhard\n0").sound and fresh("0\no\nu\nr\nhard").sound
 }

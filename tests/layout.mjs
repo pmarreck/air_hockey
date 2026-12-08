@@ -96,6 +96,9 @@ try {
   await page.wait("document.getElementById('host').getClientRects().length>0",'menu opens');
   const opened=await page.evaluate(MEASURE);
   assert.ok(within(opened.host,phone.width,phone.height),'opened controls on screen');
+  assert.equal(await page.evaluate("document.getElementById('swap').getClientRects().length"),0,'an upright phone has no sides to swap');
+  assert.deepEqual(await page.evaluate("(a=>[a.href,a.target,a.rel])(document.querySelector('a.wordmark'))"),
+    ['https://mecha.llc/','_blank','noopener'],'the wordmark links to its maker');
   await page.evaluate("document.getElementById('practice').click()");
   await page.wait("document.getElementById('host').getClientRects().length===0",'choosing a control closes the menu');
 
@@ -106,6 +109,7 @@ try {
   assert.ok(column.rink.height>=tablet.height-PAD.top-PAD.bottom-1,'full height: '+JSON.stringify(column.rink));
   assert.equal(column.menu,null,'no menu button');
   assert.ok(column.host&&column.host.left>=column.rink.right&&column.score.left>=column.rink.right,'controls and score beside the table');
+  assert.ok(Math.abs(column.brand.right-column.host.right)<1.5,'the brand flush with the right edge of the controls: '+JSON.stringify([column.brand,column.host]));
 
   await sides({width:1280,height:800,mobile:false});
   await sides({width:844,height:390});
@@ -121,7 +125,29 @@ try {
   await desk.wait(`document.documentElement?.dataset.ready && ${pressed}.join()==='Easy'`,'easy kept after a reload');
   await desk.evaluate("document.getElementById('host').click()");
   await desk.wait("document.querySelector('.levels').hidden",'no level while hosting');
-  console.log('Chromium layout: the table fills a phone\'s width with controls behind a menu, and the full height beside the controls and score on a tablet, a desktop and a phone turned sideways; the opponent level is chosen there and kept');
+
+  // Swapping sides, for the other hand: kept on the device.
+  const swapping=await open(tablet);
+  await swapping.evaluate("document.getElementById('swap').click()");
+  await swapping.wait("document.documentElement.dataset.sides==='swapped' && document.getElementById('swap').getAttribute('aria-pressed')==='true'",'sides swapped');
+  await swapping.evaluate('new Promise(requestAnimationFrame)');
+  const left=await swapping.evaluate(MEASURE);
+  common(left,tablet);
+  assert.ok(left.host.right<=left.rink.left&&left.score.right<=left.rink.left,'controls and score left of the table: '+JSON.stringify([left.host,left.rink]));
+  assert.ok(Math.abs(left.brand.right-left.host.right)<1.5,'the brand still flush with the right edge of the controls');
+  assert.equal(await swapping.evaluate("localStorage.getItem('air-hockey-sides')"),'swapped');
+  const wide={width:1280,height:800,mobile:false}, mirrored=await open(wide);
+  assert.equal(await mirrored.evaluate("document.documentElement.dataset.sides"),'swapped','kept for the next visit');
+  const right=await mirrored.evaluate(MEASURE);
+  common(right,wide);
+  assert.ok(right.score.right<=right.rink.left&&right.rink.left-right.score.right<120,'score left of the table, beside it: '+JSON.stringify([right.score,right.rink]));
+  for (const control of right.controls) {
+    assert.ok(within(control,wide.width,wide.height)&&control.left>=right.rink.right,'control right of the table: '+JSON.stringify(control));
+  }
+  await mirrored.evaluate("document.getElementById('swap').click()");
+  await mirrored.wait("document.documentElement.dataset.sides==='normal'",'swapped back');
+  assert.equal(await mirrored.evaluate("localStorage.getItem('air-hockey-sides')"),'normal');
+  console.log('Chromium layout: the table fills a phone\'s width with controls behind a menu, and the full height beside the controls and score on a tablet, a desktop and a phone turned sideways; the opponent level is chosen there and kept; the brand links to its maker, and the table and controls swap sides for the other hand');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

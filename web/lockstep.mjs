@@ -4,6 +4,7 @@
 // same code runs in the browser and in tests. See
 // docs/plan_context/lockstep.md.
 import {quantize} from './core-wasm.mjs';
+import {build} from './build-info.mjs';
 import {dialect} from './protocol.mjs';
 
 export const TICK_MS = 1000 / 120;
@@ -83,7 +84,7 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
   const side = role === 'host' ? 1 : 0, rtt = latency();
   let session = null, delay = 0, tick = 0, debt = 0, last = 0, aimed = quantize(role === 'host' ? [.61, 2] : [.61, .34]);
   let echo = 0, echoAt = 0, sentAt = -Infinity, holdUntil = 0, pings = 0, shown = null;
-  let repairAsked = -Infinity, compatible = false;
+  let repairAsked = -Infinity, compatible = false, mismatch = null;
   let pending = null, differentSince = null, estimateAt = 0, lead = 0, leads = [];
 
   function start(chosen) {
@@ -99,13 +100,19 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
     get delay() { return delay; },
     get pendingDelay() { return pending; },
     get tick() { return tick; },
-    open() { sendControl({type: 'hello', version: dialect}); },
+    open() { sendControl({type: 'hello', version: dialect, build: build.revision}); },
+    // The two builds, {ours, theirs}, once the other side's hello shows it
+    // runs a different one; theirs is null for a build too old to say.
+    get mismatch() { return mismatch; },
     aim(target) { aimed = quantize(target); },
     // Returns false when the other side is incompatible or broke the protocol.
     receiveControl(message) {
       const t = now();
       if (message?.type === 'hello') {
-        if (message.version !== dialect) return false;
+        if (message.version !== dialect) {
+          mismatch = {ours: build.revision, theirs: typeof message.build === 'string' ? message.build.slice(0, 40) : null};
+          return false;
+        }
         compatible = true;
         if (role === 'host') ping();
       } else if (!compatible) {

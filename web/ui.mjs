@@ -13,8 +13,9 @@ export const UPDATE = ['checking', 'latest', 'ready', 'failed', 'unavailable'];
 // `handlers` performs the app's effects: play(role, code), lobby(open),
 // copy(text) resolving to whether it reached the clipboard, install(),
 // checkForUpdate(), reload(), level(name) (one of LEVEL_NAMES), accept(code)
-// for the host taking a reply, scan(on) to start or stop the camera, and
-// sound(on) to turn the table's sound on or off.
+// for the host taking a reply, scan(on) to start or stop the camera,
+// sound(on) to turn the table's sound on or off, and swap(on) to trade the
+// sides of the table and the controls.
 export async function mountInterface({wasm, root, flags, handlers}) {
   let emit = null;
   const waiting = [];
@@ -33,6 +34,7 @@ export async function mountInterface({wasm, root, flags, handlers}) {
   defineEffect('air/accept', args => handlers.accept(args.str()));
   defineEffect('air/scan', args => handlers.scan(args.bool()));
   defineEffect('air/sound', args => handlers.sound(args.bool()));
+  defineEffect('air/swap', args => handlers.swap(args.bool()));
   await mount({wasm, root, flags});
 
   // Events sent before the subscription starts wait for it.

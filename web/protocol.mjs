@@ -4,6 +4,29 @@ import {build} from './build-info.mjs';
 // link in web/lockstep.mjs compares this in its hello message.
 export const dialect = 'air-hockey/2:' + build.compatibility;
 
+// Which of two builds is older, by the commit counts in their labels
+// (rN-abcdef): 'ours', 'theirs', or null when the labels cannot tell. A
+// build too old to name itself (null) is older than this one.
+export function older(ours, theirs) {
+  if (theirs === null) return 'theirs';
+  const count = label => /^r(\d+)-[0-9a-f]{6}$/.exec(label)?.[1];
+  const [a, b] = [count(ours), count(theirs)];
+  if (a === undefined || b === undefined || a === b) return null;
+  return Number(a) < Number(b) ? 'ours' : 'theirs';
+}
+
+// What to tell a player whose partner runs a game build this one cannot play.
+export function differentBuilds({ours, theirs}) {
+  switch (older(ours, theirs)) {
+    case 'ours':
+      return `Your game is out of date (build ${ours}; the other player has ${theirs}). Open the menu, tap Check for update, then pair again.`;
+    case 'theirs':
+      return `The other player's game is out of date (${theirs ? 'build ' + theirs : 'an older build'}; yours is ${ours}). Ask them to open the menu and tap Check for update, then pair again.`;
+    default:
+      return `Your games are different builds (yours ${ours}, theirs ${theirs}). Check for an update on both, then pair again.`;
+  }
+}
+
 // Each paddle's lifted and carrying flags count only when one is set, so a
 // match in which no paddle ever lifts hashes as it did before paddles could
 // lift, and its recorded checkpoints still hold.

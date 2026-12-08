@@ -8,8 +8,8 @@ import {test} from 'node:test';
 
 const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
 const asset = name => pathToFileURL(join(website, name));
-const [{createCore}, {lockstepLink, encodePacket, decodePacket, latency, delayFor, TICK_MS, WINDOW}] =
-  await Promise.all(['core-wasm.mjs', 'lockstep.mjs'].map(name => import(asset(name))));
+const [{createCore}, {lockstepLink, encodePacket, decodePacket, latency, delayFor, TICK_MS, WINDOW}, {older, differentBuilds}, {build}] =
+  await Promise.all(['core-wasm.mjs', 'lockstep.mjs', 'protocol.mjs', 'build-info.mjs'].map(name => import(asset(name))));
 const coreMathModule = new WebAssembly.Module(await readFile(new URL(asset('core-math.wasm'))));
 const coreModule = new WebAssembly.Module(await readFile(new URL(asset('core.wasm'))));
 
@@ -26,6 +26,18 @@ test('packets round-trip, and malformed packets are refused', () => {
   assert.equal(broken(v => { v[0] = -1; }), null, 'negative acknowledgment');
   assert.equal(decodePacket(new ArrayBuffer(7)), null);
   assert.equal(decodePacket('text'), null);
+});
+
+test('players on different builds are told whose game is out of date', () => {
+  assert.equal(older('r40-abcdef', 'r42-123456'), 'ours');
+  assert.equal(older('r42-123456', 'r40-abcdef'), 'theirs');
+  assert.equal(older('r42-123456', null), 'theirs', 'a build too old to name itself');
+  assert.equal(older('development', 'r42-123456'), null, 'an uncommitted build has no place in line');
+  assert.equal(older('r42-123456', 'r42-654321'), null);
+  assert.match(differentBuilds({ours: 'r40-abcdef', theirs: 'r42-123456'}), /^Your game is out of date \(build r40-abcdef; the other player has r42-123456\)\. Open the menu, tap Check for update/);
+  assert.match(differentBuilds({ours: 'r42-123456', theirs: 'r40-abcdef'}), /^The other player's game is out of date \(build r40-abcdef; yours is r42-123456\)\. Ask them/);
+  assert.match(differentBuilds({ours: 'r42-123456', theirs: null}), /out of date \(an older build; yours is r42-123456\)/);
+  assert.match(differentBuilds({ours: 'development', theirs: 'r42-123456'}), /^Your games are different builds \(yours development, theirs r42-123456\)\. Check for an update on both/);
 });
 
 test('the delay covers the 95th-percentile one-way latency', () => {
@@ -46,9 +58,14 @@ test('a link refuses another build and anything before a matching hello', () => 
   const link = lockstepLink({role: 'guest', core, now: () => 0, sendControl: m => messages.push(m), sendInput: () => {}});
   assert.equal(link.receiveControl({type: 'start', delay: 2}), false, 'start before hello');
   assert.equal(link.receiveControl({type: 'hello', version: 'air-hockey/1:old'}), false, 'another build');
+  assert.deepEqual(link.mismatch, {ours: build.revision, theirs: null}, 'a build too old to name itself');
   assert.equal(link.started, false);
   link.open();
   assert.equal(messages[0].type, 'hello');
+  assert.equal(messages[0].build, build.revision, 'the hello names this build');
+  const other = lockstepLink({role: 'host', core, now: () => 0, sendControl: () => {}, sendInput: () => {}});
+  assert.equal(other.receiveControl({type: 'hello', version: 'air-hockey/2:else', build: 'r40-abcdef'}), false);
+  assert.deepEqual(other.mismatch, {ours: build.revision, theirs: 'r40-abcdef'});
   assert.equal(link.receiveControl({type: 'hello', version: messages[0].version}), true);
   assert.equal(link.receiveControl({type: 'start', delay: 99}), false, 'an impossible delay');
   assert.equal(link.receiveControl({type: 'start', delay: 2}), true);

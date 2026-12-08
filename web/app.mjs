@@ -12,6 +12,7 @@ import {scanQr} from './scan.mjs';
 import {sounds} from './sounds.mjs';
 import {tableAudio} from './audio.mjs';
 import {LEVEL_NAMES,opponent} from './opponent.mjs';
+import {differentBuilds} from './protocol.mjs';
 import {steering} from './steer.mjs';
 import {table} from './table.mjs';
 import {mountInterface} from './ui.mjs';
@@ -32,6 +33,11 @@ const audio=tableAudio((()=>{ try { return localStorage.getItem(SOUND_KEY)!=='of
 for (const type of ['pointerdown','touchend','keydown']) addEventListener(type,()=>audio.gesture(),{capture:true,passive:true});
 addEventListener('visibilitychange',()=>audio.shown(!document.hidden));
 let heardShown=0;
+// Which side the table and the controls take, kept on this device and
+// applied before the interface draws, so the table does not jump.
+const SIDES_KEY='air-hockey-sides';
+const swapped=(()=>{ try { return localStorage.getItem(SIDES_KEY)==='swapped'; } catch { return false; } })();
+document.documentElement.dataset.sides=swapped?'swapped':'normal';
 let state=newMatch(), input=state.mallets[1], paced=input;
 let physics, rocModules;
 let last=performance.now(), debt=0;
@@ -88,7 +94,10 @@ function configureChannels({control,inputs},role) {
     if (typeof event.data!=='string'||event.data.length>65536) { end('An invalid game message ended the match. Pair again.'); return; }
     let message;
     try { message=JSON.parse(event.data); } catch { end('An invalid game message ended the match. Pair again.'); return; }
-    if (!link.receiveControl(message)) end('Both players need the same build. Reload and pair again.');
+    if (!link.receiveControl(message)) {
+      if (link.mismatch) { end(differentBuilds(link.mismatch)); ui.problem(differentBuilds(link.mismatch)); }
+      else end('An invalid game message ended the match. Pair again.');
+    }
   });
   inputs.addEventListener('message',event=>{
     if (link===ownLink && !link.receiveInput(event.data)) end('An invalid game message ended the match. Pair again.');
@@ -197,6 +206,10 @@ const handlers={
     session.accept(code).catch(error=>{ if (pair===session && !session.signal.aborted) ui.problem(error.message); });
   },
   scan,
+  swap(on) {
+    document.documentElement.dataset.sides=on?'swapped':'normal';
+    try { localStorage.setItem(SIDES_KEY,on?'swapped':'normal'); } catch {}
+  },
   sound(on) {
     audio.set(on);
     try { localStorage.setItem(SOUND_KEY,on?'on':'off'); } catch {}
@@ -321,7 +334,7 @@ function frame(now) {
 try {
   ui=await mountInterface({wasm:await fetchVerified('ui.wasm',build.ui),root:$('ui'),
     flags:[standalone?'1':'0',location.origin,location.href,build.revision,level,
-      (()=>{ try { return localStorage.getItem(SOUND_KEY)==='off'?'0':'1'; } catch { return '1'; } })()].join('\n'),handlers});
+      (()=>{ try { return localStorage.getItem(SOUND_KEY)==='off'?'0':'1'; } catch { return '1'; } })(),swapped?'1':'0'].join('\n'),handlers});
   if (installEvent) ui.installOffer(true);
   // A pairing code in the address is read once, by the interface above: an
   // invite is used up by joining, and a reply goes on to the page hosting in
