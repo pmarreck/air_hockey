@@ -42,9 +42,11 @@ let heardShown=0;
 // Which side the table and the controls take, kept on this device and
 // applied before the interface draws, so the table does not jump.
 // The table's settings, kept on this device as a list of whole numbers in
-// the order of core/Settings.roc: practice and hosting use them. The core
-// holds each to its range, so anything else stored here means the defaults.
+// the order of core/Settings.roc. The interface reads them from its flags,
+// holds them to their rules and hands them back, and practice and hosting
+// play exactly what it hands back, whether or not storage keeps them.
 const SETTINGS_KEY='air-hockey-settings';
+let tableSettings=[];
 const saved=()=>{
   try {
     const list=JSON.parse(localStorage.getItem(SETTINGS_KEY));
@@ -81,7 +83,7 @@ const scored=()=>ui?.score(state.score,finished(state));
 function reset(role) {
   pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
   // A practice match waits for a tap on the table, as the game opens.
-  pointer=steering(); state=physics.newMatch(saved()); debt=0; cpu=null; paused=role==='practice'; airSwitch=0; airOn=true; airLevel=1;
+  pointer=steering(); state=physics.newMatch(tableSettings); debt=0; cpu=null; paused=role==='practice'; airSwitch=0; airOn=true; airLevel=1;
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
 }
@@ -123,7 +125,7 @@ function configureChannels({control,inputs},role) {
     }
   };
   link=lockstepLink({role,core:createCore(core,coreMath),now:()=>performance.now(),sendControl,sendInput,onState,
-    settings:role==='host'?saved():[],
+    settings:role==='host'?tableSettings:[],
     onPaused:on=>{paused=on;ui.paused(on);},
     onStarted:({settings})=>{ready=true; if (role==='guest') ui.matchSettings(settings); connected();}});
   const ownLink=link;
@@ -261,6 +263,7 @@ const handlers={
   // This device's new table settings: kept, and in practice a fresh match
   // with them, waiting for the tap. A match with a friend uses them next time.
   settings(list) {
+    tableSettings=list;
     try { localStorage.setItem(SETTINGS_KEY,JSON.stringify(list)); } catch {}
     if (mode==='practice') reset('practice');
   },
@@ -417,7 +420,7 @@ requestAnimationFrame(frame);
 try {
   physics=await loadRocCore();
   rocModules=await loadRocModules();
-  state=physics.newMatch(saved()); input=state.mallets[1]; paced=input;
+  state=physics.newMatch(tableSettings); input=state.mallets[1]; paced=input;
   ui.ready();
   document.documentElement.dataset.ready='true';
   document.documentElement.dataset.build=build.revision;

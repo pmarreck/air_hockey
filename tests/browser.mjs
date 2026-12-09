@@ -63,14 +63,16 @@ try {
   await host.wait("document.getElementById('lobby')?.open && document.getElementById('mode').textContent==='Hosting'",'hosting lobby');
   await host.evaluate("document.querySelector('#lobby .close').click()");
   await host.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice' && document.getElementById('status').textContent.startsWith('Tap the table')",'closed lobby returns to practice, waiting for a tap');
-  // Before hosting, the host sets up the table: first to 21. Look inside turns
-  // it over to its settings, between games.
+  // The host's saved settings were edited by hand, far out of range: the
+  // table plays them held to their ranges, first to 21, and hosting sends
+  // those. Look inside turns the table over to its settings, between games.
   const slide=(key,value)=>`(s=>{s.value='${value}';s.dispatchEvent(new Event('input',{bubbles:true}));})(document.getElementById('setting-${key}'))`;
   const reads=key=>`document.querySelector('label[for=setting-${key}] output').textContent`;
+  await host.evaluate("localStorage.setItem('air-hockey-settings','[100000000]')");
+  await host.navigate(url);
+  await host.wait("document.documentElement?.dataset.ready && !document.getElementById('host').disabled",'the host reloads');
   await host.evaluate("document.getElementById('look-inside').click()");
-  await host.wait("document.documentElement.dataset.inside==='open'",'the host looks inside');
-  await host.evaluate(slide('winning_score',21));
-  await host.wait(`${reads('winning_score')}==='21'`,'first to 21');
+  await host.wait(`document.documentElement.dataset.inside==='open' && ${reads('winning_score')}==='21'`,'the host looks inside: first to 21');
   await host.evaluate("document.getElementById('inside-back').click()");
   await host.wait("document.documentElement.dataset.inside==='closed'",'back to the table');
   await host.evaluate("document.getElementById('host').click()");
@@ -124,7 +126,7 @@ try {
   // The guest plays the host's table, sees it read-only, and keeps its own.
   assert.equal(started.settings[0],21,'the host sends its settings: '+JSON.stringify(started.settings));
   await guest.wait("(s=>s.value==='21'&&s.disabled)(document.getElementById('setting-winning_score'))",'the guest sees the host\'s table, read-only');
-  assert.equal(await guest.evaluate("localStorage.getItem('air-hockey-settings')"),null,'the guest keeps its own settings');
+  assert.equal(await guest.evaluate("JSON.parse(localStorage.getItem('air-hockey-settings'))[0]"),7,'the guest keeps its own settings, first to 7');
   for (const page of [host,guest]) assert.equal(await page.evaluate("document.getElementById('look-inside').disabled"),true,'no looking inside mid-game');
   const checks=page=>page.evaluate(`Object.fromEntries(window.wire.filter(p=>p.type==='input'&&p.values[3]>0).map(p=>[p.values[3],p.values[4]]))`);
   await host.wait(`window.wire.some(p=>p.type==='input'&&p.values[3]>=120)`,'host checksum checkpoints');
@@ -197,8 +199,11 @@ try {
   const puckSide=`(()=>{const c=document.getElementById('table'),k=c.width/430;return c.getContext('2d').getImageData(Math.round((31+.715*368/1.22)*k),Math.round(390*k),1,1).data[0];})()`;
   assert.deepEqual(await guest.evaluate("(s=>[s.value,s.disabled])(document.getElementById('setting-winning_score'))"),['7',false],'its own table again');
   assert.ok(await guest.evaluate(puckSide)>150,'the usual puck leaves that spot bare');
-  await guest.evaluate("document.getElementById('look-inside').click()");
-  await guest.wait("document.documentElement.dataset.inside==='open'",'the table turns over');
+  // Look inside again turns it back, and once more over.
+  for (const side of ['open','closed','open']) {
+    await guest.evaluate("document.getElementById('look-inside').click()");
+    await guest.wait(`document.documentElement.dataset.inside==='${side}'`,'Look inside turns the table '+side);
+  }
   await guest.evaluate(slide('puck_mm',250));
   await guest.wait(`${reads('puck_mm')}==='250 mm'`,'a bigger puck');
   await guest.evaluate("document.getElementById('inside-back').click()");
@@ -216,6 +221,16 @@ try {
   await guest.wait("document.documentElement.dataset.inside==='closed'",'and back again');
   await settled();
   assert.ok(await guest.evaluate(puckSide)>150,'the usual puck again');
+  // With storage refused, a change still plays at once; it is just not kept.
+  await guest.evaluate("window.keep=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw new Error('storage refused');}");
+  await guest.evaluate("document.getElementById('look-inside').click()");
+  await guest.evaluate(slide('puck_mm',250));
+  await guest.evaluate("document.getElementById('inside-back').click()");
+  await guest.wait("document.documentElement.dataset.inside==='closed'",'back with storage refused');
+  await settled();
+  assert.ok(await guest.evaluate(puckSide)<110,'the change plays without storage');
+  await guest.evaluate("Storage.prototype.setItem=window.keep;document.getElementById('look-inside').click();document.getElementById('inside-reset').click();document.getElementById('inside-back').click()");
+  await guest.wait(`document.documentElement.dataset.inside==='closed' && document.getElementById('setting-puck_mm').value==='111'`,'reset with storage back');
   // Outside of play the scoreboard opens the note, and the note's button closes it.
   const note="(n=>n.hidden?null:[n.querySelector('#note-text').textContent,n.querySelector('#note-close').textContent])(document.querySelector('.note'))";
   await guest.evaluate("document.querySelector('.scoreboard').click()");
@@ -249,6 +264,20 @@ try {
   assert.deepEqual(await guest.evaluate("[...document.querySelectorAll('.help h2')].map(h=>h.textContent)"),['How to play','Playing a friend','Why “HI”?']);
   await guest.evaluate("document.getElementById('help-close').click()");
   await guest.wait("document.querySelector('.sheet').hidden",'help closes');
+  // After a finished game the table can be changed again, and the next
+  // match starts 0 to 0, waiting for the tap. A table first to 1, sloped
+  // toward the player's own goal, finishes as soon as the serve rolls in
+  // past a paddle moved out of its way.
+  await guest.evaluate("document.getElementById('practice').click()");
+  await guest.wait(`document.getElementById('pause').textContent==='Play' && !document.getElementById('look-inside').disabled`,'a fresh practice match');
+  await guest.evaluate(`document.getElementById('look-inside').click();${slide('winning_score',1)};${slide('slope',30)};document.getElementById('inside-back').click()`);
+  await guest.wait(`document.documentElement.dataset.inside==='closed' && ${reads('slope')}==='3.0 m/s² toward blue'`,'first to 1, sloped toward blue');
+  for (const type of ['mousePressed','mouseReleased']) await guest.cdp('Input.dispatchMouseEvent',{type,x:table.x+table.width*.15,y:table.y+table.height*.85,button:'left',clickCount:1});
+  await guest.wait("document.getElementById('red-score').textContent==='1' && document.getElementById('status').textContent==='The other player won.' && !document.getElementById('look-inside').disabled",'the game is over, and the table can be changed');
+  await guest.evaluate(`document.getElementById('look-inside').click();${slide('winning_score',7)}`);
+  await guest.wait("document.getElementById('red-score').textContent==='0' && document.getElementById('blue-score').textContent==='0' && document.getElementById('pause').textContent==='Play' && document.getElementById('status').textContent.startsWith('Tap the table')",'a fresh match, 0 to 0, waiting for the tap');
+  await guest.evaluate("document.getElementById('inside-reset').click();document.getElementById('inside-back').click()");
+  await guest.wait("document.documentElement.dataset.inside==='closed' && document.getElementById('setting-slope').value==='0'",'reset to defaults');
   assert.deepEqual(errors,[]);
   console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both and turning the air off and on, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, help, and Look inside: the host\'s settings reaching the guest read-only, and a practice table changed, drawn, kept and reset');
 } finally {

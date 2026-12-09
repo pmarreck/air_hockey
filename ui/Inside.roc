@@ -99,7 +99,7 @@ Inside :: [].{
 			$index = $index + 1
 		}
 		note =
-			if !editable and model.mode == Guest {
+			if model.table != Own {
 				[p([class("inside-note")], [text("The host set up this table.")])]
 			} else if model.over and model.mode == Hosting {
 				[p([class("inside-note")], [text("Changes apply to your next game.")])]
@@ -127,8 +127,8 @@ held_at_top : Settings.Field -> Bool
 held_at_top = |field| field.key == "paddle_g"
 
 ## New settings for this device, held to their rules. In practice they set
-## up a fresh match, 0 to 0 and waiting for the tap, since the page starts
-## one with them.
+## up a fresh match, 0 to 0, the air on and waiting for the tap, since the
+## page starts one with them.
 chosen : State.Model, Settings.Values -> (State.Model, List(Effect.Effect(msg)))
 chosen = |model, values| {
 	if !Play.can_edit(model) {
@@ -136,7 +136,7 @@ chosen = |model, values| {
 	}
 	held = Settings.from_list(Settings.to_list(values))
 	next = { ..model, settings: held }
-	ready = if (model.mode == Practice) { ..next, red: 0, blue: 0, over: Bool.False, fresh: Bool.True, paused: Bool.True, note: Bool.False, status: State.waiting_to_play } else next
+	ready = if (model.mode == Practice) { ..next, red: 0, blue: 0, over: Bool.False, fresh: Bool.True, paused: Bool.True, note: Bool.False, air: Bool.True, air_flipped: Bool.False, status: State.waiting_to_play } else next
 	(ready, [Commands.settings(held)])
 }
 
@@ -228,4 +228,20 @@ expect {
 	read = |key, value| Settings.fields.keep_if(|f| f.key == key).first().map_ok(|f| Inside.reading(f, value)) ?? ""
 	[read("puck_mm", 111), read("glide", 36), read("air_off", 50), read("paddle_g", 0), read("paddle_g", 300), read("slope", 0), read("slope", -15), read("slope", 6)]
 		== ["111 mm", "0.36 /s", "5.0 m/s²", "Held", "300 g", "Level", "1.5 m/s² toward red", "0.6 m/s² toward blue"]
+}
+
+expect {
+	# A guest whose friend left still sees the host's table, read-only, until
+	# they go back to Practice: the sliders show only the table in play.
+	host = { ..Settings.defaults, winning_score: 3 }
+	left = { ..over, mode: Guest, connected: Bool.False, table: Host(host) }
+	(tried, none) = Inside.change(left, 0, "9")
+	!Play.can_edit(left) and tried == left and none.len() == 0
+}
+
+expect {
+	# A change in practice sets up a fresh match with the air on, as the page
+	# does, even if the last match ended with it off.
+	changed = Inside.change({ ..over, air: Bool.False, air_flipped: Bool.True }, 0, "3").0
+	changed.air and !changed.air_flipped
 }

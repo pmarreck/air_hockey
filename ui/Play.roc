@@ -19,9 +19,10 @@ Play :: [].{
 	between_games = |model| model.over or (if (model.mode == Practice) model.fresh else !model.connected)
 
 	## Whether this player may change the settings now: between games, unless
-	## they are a connected guest, who plays the host's.
+	## the table is the host's, which a guest plays and sees until they go
+	## back to Practice.
 	can_edit : State.Model -> Bool
-	can_edit = |model| between_games(model) and !(model.mode == Guest and model.connected)
+	can_edit = |model| between_games(model) and model.table == Own
 
 	## Pause or resume, showing `message` while paused and the status from
 	## before the pause once it resumes.

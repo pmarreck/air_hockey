@@ -113,17 +113,20 @@ submit = |model, pasted|
 apply : Model, Events.Event -> (Model, List(Effect(Msg)))
 apply = |model, event|
 	match event {
+		# The page plays the settings as this app read them from the flags.
 		Ready => {
 			loaded = { ..model, loaded: Bool.True, status: waiting_to_play }
-			if model.opened_offer != "" and model.standalone {
-				start(loaded, Guest, model.opened_offer)
-			} else if model.opened_offer != "" {
-				({ ..loaded, lobby: Lobby.invited, pasted: model.opened_link, invite: model.opened_link }, [])
-			} else if model.opened_reply != "" {
-				({ ..loaded, lobby: Lobby.reply_landing, invite: model.opened_link }, [])
-			} else {
-				(loaded, [])
-			}
+			(next, effects) =
+				if model.opened_offer != "" and model.standalone {
+					start(loaded, Guest, model.opened_offer)
+				} else if model.opened_offer != "" {
+					({ ..loaded, lobby: Lobby.invited, pasted: model.opened_link, invite: model.opened_link }, [])
+				} else if model.opened_reply != "" {
+					({ ..loaded, lobby: Lobby.reply_landing, invite: model.opened_link }, [])
+				} else {
+					(loaded, [])
+				}
+			(next, [Commands.settings(model.settings)].concat(effects))
 		}
 
 		Failed(message) => ({ ..model, failed: Bool.True, status: message }, [])
@@ -318,7 +321,7 @@ view = |model| {
 					join: JoinClicked,
 					install: InstallClicked,
 					help: HelpToggled(Bool.True),
-					inside: InsideToggled(Bool.True),
+					inside: InsideToggled(!model.inside),
 					check: UpdateClicked,
 					reload: ReloadClicked,
 				},
@@ -379,13 +382,15 @@ hosting_with_invite = {
 
 expect {
 	(model, effects) = update(fresh("0\nhttps://t.example\nhttps://t.example/"), event(ready))
-	model.loaded and model.status == waiting_to_play and !model.lobby.open and effects.len() == 0
+	# The page plays the settings as this app reads them from the flags.
+	sent = Settings.to_list(Settings.defaults).fold(Wire.writer({}).u8(18), |w, n| w.i64(n)).done()
+	model.loaded and model.status == waiting_to_play and !model.lobby.open and effect_ids(effects) == ["air/settings"] and first_args(effects) == sent
 }
 
 expect {
 	# Opened by an installed app from an invite link: join at once.
 	(model, effects) = update(fresh("1\nhttps://t.example\nhttps://t.example/#o=${sample}"), event(ready))
-	model.mode == Guest and model.status == "Joining the table…" and effect_ids(effects) == ["air/play", "air/lobby"] and first_args(effects) == Wire.writer({}).u8(2).str(sample).done()
+	model.mode == Guest and model.status == "Joining the table…" and effect_ids(effects) == ["air/settings", "air/play", "air/lobby"]
 }
 
 expect {
