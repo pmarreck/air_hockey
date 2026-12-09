@@ -15,7 +15,8 @@ game plays practice offline and updates itself from its menu.
 
 The game opens with practice waiting: tap the table to start playing “HI”.
 Drag anywhere on your half of the table to steer your paddle; arrow keys work
-on a desktop when the table has focus. The first player to seven wins. “HI”
+on a desktop when the table has focus. The first player to seven wins, unless
+you change that under **Look inside**. “HI”
 has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.
 At the start and after each goal it holds back for a second and a half,
@@ -25,6 +26,17 @@ switch turns off the table's air: the blower spins down over a second and the
 puck drags to a stop. Either player can flip it while the puck is in play,
 and the air stays off until one of them flips it back. **Swap
 sides** moves the controls to the table's other side for the other hand.
+
+**Look inside** turns the table over, between games, to show its underside
+and its settings: the score that wins, the sizes of the puck, paddles and
+goals, the puck's and paddles' weights, how bouncy and how grippy the
+paddles, rails and posts are, the table's friction with the air on and off,
+air drag, the top speeds, and a slope toward one goal. **Reset to defaults**
+puts them all back. Each device keeps its own. In practice a change sets up a
+fresh match; in a match with a friend the host's settings travel to the guest
+when the match starts, and the guest can look but not change them. Practice
+waits for a tap before it starts, from its button as when the game opens, so
+there is always a moment between games.
 
 Lift your finger and your paddle lifts too: it shows half see-through, stays
 where it was, and the puck slides under it. Touch down again and it flies
@@ -143,9 +155,21 @@ ramps between full and off over a second; below full the puck also drags on
 the table, braked by up to 5 m/s every second, and its spin by up to 100 rad/s.
 A digest of the game state counts the paddles' lifted and carrying flags only
 when one is set, and the air only below full, so the replays recorded before
-either existed still pin the physics. The simulation and its constants are in
-[core/Physics.roc](core/Physics.roc). Recorded replays in `tests/` pin its
-exact results. The v3 replays were recorded from the Roc core itself; the
+either existed still pin the physics. The simulation is
+[core/Physics.roc](core/Physics.roc). Its adjustable numbers are one record of
+whole-number settings, [core/Settings.roc](core/Settings.roc), which the
+interface compiles too. A new match turns them into a world (radii, posts,
+restitution, grip, friction, speeds, the winning score) with one correctly
+rounded division each, which lands on the same double as the decimal it
+spells, so the defaults give exactly the constants the physics had before, and
+the world rides in every state, so a repair snapshot carries it too. The
+checksum leaves it out. Settings hold each other to what plays: the goal
+widens to let the puck through, and a paddle is at most three times as wide as
+the puck, or a puck at rest against a side rail on the middle line would be out
+of every paddle's reach. A won match stands still while its clock runs on, so
+a lockstep session goes on confirming ticks after the last goal. Recorded
+replays in `tests/` pin its exact results, one of them on a table with every
+setting changed. The v3 replays were recorded from the Roc core itself; the
 earlier ones, kept in `tests/fixtures`, came from an independent JavaScript
 copy of the physics, retired once the Roc core matched it bit for bit.
 
@@ -160,11 +184,16 @@ copy of the physics, retired once the Roc core matched it bit for bit.
 against recorded replay fixtures, lockstep peers over a simulated lossy network
 with desync repair and either player pausing or flipping the air, pairing codes
 from real browsers' descriptions, QR round trips, the practice opponent's
-levels, lifting, landing and carrying, and the air switch. On Linux it then drives headless Chromium, as a sandboxed Nix build that
+levels, lifting, landing and carrying, the air switch, and tables with changed
+settings: each setting's effect, a minute of play on tables at the ranges'
+corners, every puck fitting the goals, and a resting puck always within a
+paddle's reach. On Linux it then drives headless Chromium, as a sandboxed Nix build that
 Mechatron Prime runs too:
 
 - two phone-sized tabs pair and play in lockstep over injected delay and loss
-  with matching checksums, then practice offline;
+  with matching checksums, the host's table settings reaching the guest, who
+  sees them read-only, then practice offline, where Look inside changes the
+  table, which is drawn bigger, kept on the device and reset;
 - the layout at phone, tablet, desktop and sideways-phone sizes;
 - an installed copy updating itself to a newly served build;
 - two pages pairing by camera alone, through Chromium's fake camera;
@@ -189,11 +218,12 @@ down).
 
 ### Layout
 
-- `core/`: the Roc simulation (`Physics.roc`), lockstep engine
-  (`Lockstep.roc`) and its Wasm platform with the Zig host.
+- `core/`: the Roc simulation (`Physics.roc`), its settings (`Settings.roc`,
+  shared with the interface), lockstep engine (`Lockstep.roc`) and its Wasm
+  platform with the Zig host.
 - `ui/`: the Joy interface (`app.roc`) with its lobby, the events it hears
-  and the effects it asks for (`Events.roc`, `Commands.roc`), invite parsing
-  and opponent levels.
+  and the effects it asks for (`Events.roc`, `Commands.roc`), the back of the
+  table (`Inside.roc`), invite parsing and opponent levels.
 - `web/`: the page, the match's shared shape (`match.mjs`), the renderer (`table.mjs`), the
   lockstep link, pairing (`pairing.mjs`, `codes.mjs`, `qr.mjs`, `scan.mjs`),
   the practice opponent's levels and the service worker.

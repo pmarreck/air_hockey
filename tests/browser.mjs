@@ -14,7 +14,7 @@ await once(server,'listening');
 const url='http://127.0.0.1:'+server.address().port;
 // Nix's network namespace only exposes loopback. Use real loopback ICE and DTLS.
 const chromium=await launchChromium({flags:['--allow-loopback-in-peer-connection']}), {errors}=chromium;
-const browserPage=()=>chromium.page(`
+const browserPage=options=>chromium.page(`
     const sendWire=RTCDataChannel.prototype.send;
     window.wire=[];window.ice=[];
     const Peer=window.RTCPeerConnection;
@@ -39,10 +39,11 @@ const browserPage=()=>chromium.page(`
       if (input&&random()<.1) return;
       setTimeout(()=>{if(this.readyState==='open')sendWire.call(this,value);},input?5+random()*25:15);
     };
-  `);
+  `,options);
 
 try {
-  const host=await browserPage(), guest=await browserPage();
+  // Two phones: the guest has storage and an offline worker of its own.
+  const host=await browserPage(), guest=await browserPage({separate:true});
   await host.navigate(url);
   await host.wait('document.documentElement?.dataset.ready','CoreMath startup');
   await host.wait('Boolean(navigator.serviceWorker.controller)','active offline worker');
@@ -62,6 +63,16 @@ try {
   await host.wait("document.getElementById('lobby')?.open && document.getElementById('mode').textContent==='Hosting'",'hosting lobby');
   await host.evaluate("document.querySelector('#lobby .close').click()");
   await host.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice' && document.getElementById('status').textContent.startsWith('Tap the table')",'closed lobby returns to practice, waiting for a tap');
+  // Before hosting, the host sets up the table: first to 21. Look inside turns
+  // it over to its settings, between games.
+  const slide=(key,value)=>`(s=>{s.value='${value}';s.dispatchEvent(new Event('input',{bubbles:true}));})(document.getElementById('setting-${key}'))`;
+  const reads=key=>`document.querySelector('label[for=setting-${key}] output').textContent`;
+  await host.evaluate("document.getElementById('look-inside').click()");
+  await host.wait("document.documentElement.dataset.inside==='open'",'the host looks inside');
+  await host.evaluate(slide('winning_score',21));
+  await host.wait(`${reads('winning_score')}==='21'`,'first to 21');
+  await host.evaluate("document.getElementById('inside-back').click()");
+  await host.wait("document.documentElement.dataset.inside==='closed'",'back to the table');
   await host.evaluate("document.getElementById('host').click()");
   const offered=await until(()=>host.evaluate(`({
     image: document.getElementById('qr').naturalWidth, src: document.getElementById('qr').getAttribute('src'),
@@ -110,6 +121,11 @@ try {
   await host.cdp('Page.bringToFront');
   const started=await host.evaluate(`window.wire.find(p=>p.type==='start')`);
   assert.ok(started.delay>=1&&started.delay<=12,JSON.stringify(started));
+  // The guest plays the host's table, sees it read-only, and keeps its own.
+  assert.equal(started.settings[0],21,'the host sends its settings: '+JSON.stringify(started.settings));
+  await guest.wait("(s=>s.value==='21'&&s.disabled)(document.getElementById('setting-winning_score'))",'the guest sees the host\'s table, read-only');
+  assert.equal(await guest.evaluate("localStorage.getItem('air-hockey-settings')"),null,'the guest keeps its own settings');
+  for (const page of [host,guest]) assert.equal(await page.evaluate("document.getElementById('look-inside').disabled"),true,'no looking inside mid-game');
   const checks=page=>page.evaluate(`Object.fromEntries(window.wire.filter(p=>p.type==='input'&&p.values[3]>0).map(p=>[p.values[3],p.values[4]]))`);
   await host.wait(`window.wire.some(p=>p.type==='input'&&p.values[3]>=120)`,'host checksum checkpoints');
   await guest.wait(`window.wire.some(p=>p.type==='input'&&p.values[3]>=120)`,'guest checksum checkpoints');
@@ -175,6 +191,31 @@ try {
   assert.equal(await guest.evaluate(airUsable),false,'no air switch before the first tap');
   await settled();
   assert.equal(await moving(),false,'nothing moves before the first tap');
+  // Back in practice the guest has its own table, and between games it can
+  // look inside and change it. 0.105 m right of the waiting puck's center lies
+  // inside a 250 mm puck but outside the usual 111 mm one.
+  const puckSide=`(()=>{const c=document.getElementById('table'),k=c.width/430;return c.getContext('2d').getImageData(Math.round((31+.715*368/1.22)*k),Math.round(390*k),1,1).data[0];})()`;
+  assert.deepEqual(await guest.evaluate("(s=>[s.value,s.disabled])(document.getElementById('setting-winning_score'))"),['7',false],'its own table again');
+  assert.ok(await guest.evaluate(puckSide)>150,'the usual puck leaves that spot bare');
+  await guest.evaluate("document.getElementById('look-inside').click()");
+  await guest.wait("document.documentElement.dataset.inside==='open'",'the table turns over');
+  await guest.evaluate(slide('puck_mm',250));
+  await guest.wait(`${reads('puck_mm')}==='250 mm'`,'a bigger puck');
+  await guest.evaluate("document.getElementById('inside-back').click()");
+  await guest.wait("document.documentElement.dataset.inside==='closed'",'and back');
+  await settled();
+  assert.ok(await guest.evaluate(puckSide)<110,'the bigger puck is drawn bigger');
+  // Kept on the device, and Reset to defaults restores the usual puck.
+  await guest.navigate(url);
+  await guest.wait("document.documentElement?.dataset.ready && document.getElementById('setting-puck_mm')?.value==='250'",'the setting survives a reload');
+  await guest.evaluate("document.getElementById('look-inside').click()");
+  await guest.wait("document.documentElement.dataset.inside==='open'",'turned over again');
+  await guest.evaluate("document.getElementById('inside-reset').click()");
+  await guest.wait(`${reads('puck_mm')}==='111 mm'`,'reset to defaults');
+  await guest.evaluate("document.getElementById('inside-back').click()");
+  await guest.wait("document.documentElement.dataset.inside==='closed'",'and back again');
+  await settled();
+  assert.ok(await guest.evaluate(puckSide)>150,'the usual puck again');
   // Outside of play the scoreboard opens the note, and the note's button closes it.
   const note="(n=>n.hidden?null:[n.querySelector('#note-text').textContent,n.querySelector('#note-close').textContent])(document.querySelector('.note'))";
   await guest.evaluate("document.querySelector('.scoreboard').click()");
@@ -186,6 +227,7 @@ try {
   const table=await guest.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
   for (const type of ['mousePressed','mouseReleased']) await guest.cdp('Input.dispatchMouseEvent',{type,x:table.x+table.width/2,y:table.y+table.height*.85,button:'left',clickCount:1});
   await guest.wait(`document.getElementById('pause').textContent==='Pause' && ${airUsable}`,'a tap starts practice, and the air switch with it');
+  assert.equal(await guest.evaluate("document.getElementById('look-inside').disabled"),true,'no looking inside while the game is played');
   assert.ok(await moving(),'the serve moves the puck');
   // During play the scoreboard opens nothing; a stray tap must not cover the table.
   await guest.evaluate("document.querySelector('.scoreboard').click()");
@@ -208,7 +250,7 @@ try {
   await guest.evaluate("document.getElementById('help-close').click()");
   await guest.wait("document.querySelector('.sheet').hidden",'help closes');
   assert.deepEqual(errors,[]);
-  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both and turning the air off and on, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, and help');
+  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both and turning the air off and on, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, help, and Look inside: the host\'s settings reaching the guest read-only, and a practice table changed, drawn, kept and reset');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

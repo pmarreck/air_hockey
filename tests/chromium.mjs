@@ -65,9 +65,11 @@ export async function launchChromium({executable=process.env.CHROMIUM,flags=[],w
     });
   }
   // A page with touch, phone-sized unless `screen` says otherwise, running
-  // `script` before each document.
-  async function page(script='',{width=390,height=844,mobile=true}={}) {
-    const {targetId}=await send('Target.createTarget',{url:'about:blank'});
+  // `script` before each document. A `separate` page has a browser context
+  // of its own, with its own storage and service worker, as another device.
+  async function page(script='',{width=390,height=844,mobile=true,separate=false}={}) {
+    const {browserContextId}=separate ? await send('Target.createBrowserContext') : {};
+    const {targetId}=await send('Target.createTarget',{url:'about:blank',...(browserContextId?{browserContextId}:{})});
     const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
     const cdp=(method,params)=>send(method,params,sessionId);
     await cdp('Runtime.enable');
