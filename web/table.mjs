@@ -140,7 +140,9 @@ export function table(canvas) {
     ctx.restore();
   }
   const target=(clientX,clientY,side,world,above)=>pointOn(canvas.getBoundingClientRect(),clientX,clientY,side,world,above);
-  return {render,target};
+  // Whether a pointer is over the rink as drawn.
+  const over=(clientX,clientY)=>onTable(canvas.getBoundingClientRect(),clientX,clientY);
+  return {render,target,over};
 }
 
 // Where on the table, in meters, a press at (clientX, clientY) puts the
@@ -150,11 +152,24 @@ export function table(canvas) {
 // twice that wide before the player's own end it eases back under the
 // finger, so that end stays in reach.
 export function pointOn(rect,clientX,clientY,side,world,above=0) {
-  const scale=Math.min(rect.width/W,rect.height/H), lift=above/scale;
-  let x=(clientX-rect.left-(rect.width-W*scale)/2)/scale;
-  let y=(clientY-rect.top-(rect.height-H*scale)/2)/scale;
+  let [x,y,scale]=drawn(rect,clientX,clientY);
+  const lift=above/scale;
   if (lift) y-=lift*Math.max(0,Math.min(1,(top+height-y)/(2*lift)));
   if (side===0) {x=W-x;y=H-y;}
   const boundary = (n,max) => Math.max(0,Math.min(n,max));
   return [boundary((x-left)/width*world.width,world.width),boundary((y-top)/height*world.height,world.height)];
+}
+
+// Whether (clientX, clientY) is over the rink drawn in `rect`, rails and all,
+// rather than beside it.
+export function onTable(rect,clientX,clientY) {
+  const [x,y]=drawn(rect,clientX,clientY);
+  return x>=0 && x<=W && y>=0 && y<=H;
+}
+
+// A point on the screen in the rink's drawing units, and their scale in CSS
+// pixels: the rink keeps its shape, centered in `rect`.
+function drawn(rect,clientX,clientY) {
+  const scale=Math.min(rect.width/W,rect.height/H);
+  return [(clientX-rect.left-(rect.width-W*scale)/2)/scale,(clientY-rect.top-(rect.height-H*scale)/2)/scale,scale];
 }

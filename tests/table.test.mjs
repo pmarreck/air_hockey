@@ -2,7 +2,7 @@
 // from it, toward the other player, so it shows past the fingertip.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {pointOn} from '../web/table.mjs';
+import {onTable, pointOn} from '../web/table.mjs';
 
 // The rink drawn at one CSS pixel per drawing unit: its 430 by 780 units,
 // with the playing surface 31 units in from the left and top, 368 by 718.
@@ -35,4 +35,14 @@ test('near the player\'s own end the paddle comes back under the finger, so that
     assert.ok(at > last || at === 2.34, `finger at ${y}`);
     last = at;
   }
+});
+
+test('a pointer is over the table on the rink as drawn, rails and all, and not beside it', () => {
+  const wide = {left: 0, top: 0, width: 1000, height: 780};
+  assert.equal(onTable(wide, 500, 400), true, 'the middle');
+  assert.equal(onTable(wide, 285, 400), true, 'the west rail');
+  assert.equal(onTable(wide, 284, 400), false, 'beside it, where the rink is letterboxed');
+  assert.equal(onTable(wide, 716, 0), false, 'beside the east rail');
+  assert.equal(onTable(rect, 215, 780), true, 'the near end');
+  assert.equal(onTable(rect, 215, 781), false, 'past it');
 });

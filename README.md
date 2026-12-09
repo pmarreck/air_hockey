@@ -18,7 +18,12 @@ Drag anywhere on your half of the table to steer your paddle; arrow keys work
 on a desktop when the table has focus. Under a finger the paddle rides just
 above your fingertip, toward the other player, so your finger does not hide
 it; near your own end it comes back under your finger, so you can still reach
-the end wall. The first player to seven wins, unless
+the end wall. With a mouse or trackpad, no press is needed: the paddle follows
+the pointer anywhere over the table. Press the button and the paddle hops: it
+lifts, and a moment later comes down where the pointer is, catching the puck
+under its rim if it lands on it. Release the button and it hops again,
+letting go of the puck and coming down only where the puck is not. The first
+player to seven wins, unless
 you change that under **Look inside**. “HI”
 has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.
@@ -194,14 +199,17 @@ against recorded replay fixtures, lockstep peers over a simulated lossy network
 with desync repair, either player pausing, flipping the air or ending the
 match, and the host playing again on the same link, pairing codes
 from real browsers' descriptions, QR round trips, the practice opponent's
-levels, lifting, landing and carrying, the air switch, and tables with changed
+levels, lifting, landing and carrying, a finger's paddle shown above the
+fingertip, a mouse's hops, the air switch, and tables with changed
 settings: each setting's effect, a minute of play on tables at the ranges'
 corners, every puck fitting the goals, and a resting puck always within a
 paddle's reach. On Linux it then drives headless Chromium, as a sandboxed Nix build that
 Mechatron Prime runs too:
 
 - two phone-sized tabs pair and play in lockstep over injected delay and loss
-  with matching checksums, the host's table settings reaching the guest, who
+  with matching checksums, the guest steering by touch, its paddle above its
+  finger, and by hovering a mouse, whose press and release hop the paddle;
+  the host's table settings reaching the guest, who
   sees them read-only, the guest ending the game from Look inside and the
   host playing again on a changed table, then practice offline, where Look
   inside ends a game and changes the table, which is drawn bigger, kept on

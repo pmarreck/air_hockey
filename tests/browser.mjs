@@ -131,6 +131,22 @@ try {
   assert.equal(aimed[0],'touch');
   assert.notEqual(aimed[1],aimed[2],'the finger\'s lift moves the aim');
   await guest.wait(`window.wire.filter(p=>p.type==='input'&&p.values.length>10).at(-1).values.slice(-3).join()==='${aimed[2]},1'`,'the guest aims above its finger');
+  // A mouse steers by hovering, with no press, its paddle on the table where
+  // it points. A press, and then a release, each hop the paddle: it goes up,
+  // and after a press comes down where the mouse is. Whether a release's
+  // paddle comes down depends on where the puck is (tests/steer.test.mjs).
+  const newest=mark=>`window.wire.slice(${mark}).filter(p=>p.type==='input'&&p.values.length>10).map(p=>p.values.slice(-3).join())`;
+  const mouse={x:box.left+box.width*.3,y:box.top+box.height*.85};
+  await guest.cdp('Input.dispatchMouseEvent',{type:'mouseMoved',...mouse});
+  const hovered=await guest.evaluate(`import('/table.mjs').then(({pointOn})=>{const [rect,x,y,type]=moves.at(-1);return [type,pointOn(rect,x,y,0,{width:1.22,height:2.34}).map(v=>Math.round(v*10000)).join()];})`);
+  assert.equal(hovered[0],'mouse');
+  await guest.wait(`${newest(0)}.at(-1)==='${hovered[1]},0'`,'the guest steers by hovering, its paddle on the table');
+  for (const type of ['mousePressed','mouseReleased']) {
+    const mark=await guest.evaluate('window.wire.length');
+    await guest.cdp('Input.dispatchMouseEvent',{type,...mouse,button:'left',clickCount:1});
+    await guest.wait(`${newest(mark)}.includes('${hovered[1]},1')`,`the ${type} hops the paddle up`);
+    if (type==='mousePressed') await guest.wait(`${newest(mark)}.at(-1)==='${hovered[1]},0'`,'and the press\'s paddle comes down where the mouse is');
+  }
   // Chrome only animates the foreground tab; the lockstep pump runs on a timer.
   await host.cdp('Page.bringToFront');
   const started=await host.evaluate(`window.wire.find(p=>p.type==='start')`);
@@ -328,7 +344,7 @@ try {
   await guest.evaluate("document.getElementById('inside-reset').click();document.getElementById('inside-back').click()");
   await guest.wait("document.documentElement.dataset.inside==='closed' && document.getElementById('setting-slope').value==='0'",'reset to defaults');
   assert.deepEqual(errors,[]);
-  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both, turning the air off and on and ending the game for both, the host playing again on a new table, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, help, and Look inside: pausing a game and ending it, the host\'s settings reaching the guest read-only, and a practice table changed, drawn, kept and reset');
+  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, a mouse steering by hovering and hopping its paddle, either player pausing and resuming for both, turning the air off and on and ending the game for both, the host playing again on a new table, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, help, and Look inside: pausing a game and ending it, the host\'s settings reaching the guest read-only, and a practice table changed, drawn, kept and reset');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

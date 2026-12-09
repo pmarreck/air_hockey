@@ -13,7 +13,7 @@ import {sounds} from './sounds.mjs';
 import {tableAudio} from './audio.mjs';
 import {LEVEL_NAMES,opponent} from './opponent.mjs';
 import {differentBuilds} from './protocol.mjs';
-import {steering} from './steer.mjs';
+import {hopping,steering,touches} from './steer.mjs';
 import {table} from './table.mjs';
 import {mountInterface} from './ui.mjs';
 
@@ -170,6 +170,7 @@ function configureChannels({control,inputs},role) {
     if (link!==ownLink || control.readyState!=='open' || inputs.readyState!=='open') return;
     link.open();
     pumpTimer=setInterval(()=>{
+      hover();
       const from=paced, to=input, direct=from[2]||to[2];
       const shown=link.pump(fraction=>switched(direct?to:[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]));
       if (shown?.advanced) paced=to;
@@ -370,9 +371,27 @@ document.addEventListener('close',event=>{
 // web/table.mjs). A mouse or pen points where it is.
 const FINGER=36;
 const aimAt=event=>rink.target(event.clientX,event.clientY,side,state.world,event.pointerType==='touch'?FINGER:0);
+// A mouse, a trackpad's included, steers by hovering over the table, and its
+// press and its release each hop the paddle (see hopping in web/steer.mjs).
+// HOP is how long a hop stays up, in ms, a number to tune by playing. A
+// release's paddle comes down only with CLEAR meters to spare around the puck,
+// against the puck the player sees.
+const HOP=150, CLEAR=.01, hops=hopping(HOP);
+// The mouse's aim, while the mouse steers, and whether its button is down.
+let hovered=null, pressed=false;
+function hover() {
+  if (hovered && state) input=[...hovered,hops.up(performance.now(),touches(hovered,state.puck,state.world,side,CLEAR))?1:0];
+}
 canvas.addEventListener('pointerdown',event=>{
   if (!state) return;
   if (mode==='practice' && paused) { paused=false; ui.paused(false); }
+  if (event.pointerType==='mouse') {
+    if (event.button!==0 || !rink.over(event.clientX,event.clientY)) return;
+    canvas.setPointerCapture(event.pointerId);
+    hovered=aimAt(event); pressed=true; hops.press(performance.now()); hover();
+    return;
+  }
+  hovered=null;
   // A press steers when the finger itself is on the player's half.
   const point=rink.target(event.clientX,event.clientY,side,state.world), middle=state.world.height/2;
   if (!pointer.down(event.pointerId,side===1 ? point[1]>=middle : point[1]<=middle)) return;
@@ -380,17 +399,20 @@ canvas.addEventListener('pointerdown',event=>{
   input=aimAt(event);
 });
 canvas.addEventListener('pointermove',event=>{
-  if (pointer.steers(event.pointerId)) input=aimAt(event);
+  if (event.pointerType==='mouse') { if (state && (pressed || rink.over(event.clientX,event.clientY))) { hovered=aimAt(event); hover(); } }
+  else if (pointer.steers(event.pointerId)) input=aimAt(event);
 });
 // With no finger on the table the paddle lifts where it is; it comes down
 // where the finger next touches.
 for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,event=>{
-  if (pointer.up(event.pointerId)) input=[input[0],input[1],1];
+  if (event.pointerType==='mouse') { if (pressed) { pressed=false; hops.release(performance.now()); hover(); } }
+  else if (pointer.up(event.pointerId)) input=[input[0],input[1],1];
 });
 canvas.addEventListener('keydown',event=>{
   const move={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
   if (!move || !input) return;
   event.preventDefault();
+  hovered=null;
   const step=side===0?-.045:.045;
   input=[Math.max(0,Math.min(state.world.width,input[0]+step*move[0])),
     Math.max(0,Math.min(state.world.height,input[1]+step*move[1]))];
@@ -407,6 +429,7 @@ function frame(now) {
     // speed instead of jumping on the first tick and standing still after.
     // A lifted paddle, or one coming down, aims straight at the finger: the
     // in-between aims that smooth a dragged paddle would set it down early.
+    hover();
     const ticks=Math.floor(debt/duration), from=paced, direct=from[2]||input[2];
     for (let n=1; n<=ticks; n++) {
       const aim=n===ticks||direct?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
