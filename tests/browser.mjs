@@ -207,10 +207,14 @@ try {
     const image=await guest.cdp('Page.captureScreenshot',{format:'png'});
     await writeFile(process.env.AH_BROWSER_SCREENSHOT,Buffer.from(image.data,'base64'));
   }
-  await guest.wait('Boolean(navigator.serviceWorker.controller)','guest offline launcher');
+  // The guest's offline copy is installed and active, so the game opens
+  // offline. Its worker claims open pages once, as it activates, and a page
+  // still loading then can miss that, so this asks for the worker, not for
+  // control of this page; the offline load below shows the worker serves it.
+  await guest.wait("navigator.serviceWorker.ready.then(r=>r.active?.state==='activated')",'guest offline launcher');
   await guest.cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await guest.navigate(url);
-  await guest.wait("document.documentElement?.dataset.ready && document.getElementById('mode').textContent==='Practice' && !document.getElementById('pause').hidden",'offline practice');
+  await guest.wait("document.documentElement?.dataset.ready && Boolean(navigator.serviceWorker.controller) && document.getElementById('mode').textContent==='Practice' && !document.getElementById('pause').hidden",'offline practice, from the offline copy');
   // The game opens with practice waiting for a tap on the table, against
   // “HI”. The serve keeps the puck moving through the first seconds of play.
   const frame="document.getElementById('table').toDataURL()", wait=ms=>guest.evaluate(`new Promise(r=>setTimeout(r,${ms}))`);
