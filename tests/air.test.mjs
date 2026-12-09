@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {load, newCore} from './site.mjs';
 
-const [{newMatch, HZ}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
-const physics = newCore();
+const [{HZ}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
+const physics = newCore(), newMatch = () => physics.newMatch();
 // Both paddles parked by the side rails, clear of the puck's path; `north`
 // and `south` are the two players' switches.
 const targets = (north, south) => [[1.1, .2, 0, north], [.12, 2.2, 0, south]];

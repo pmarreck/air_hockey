@@ -22,8 +22,8 @@ function replay(physics, state, digest, fixture) {
 
 const [source, output, version] = process.argv.slice(2);
 if (!source || !output || !version) throw new Error('usage: node scripts/record-replay.mjs SOURCE.json OUTPUT.json VERSION');
-const [{newMatch}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
-const physics = newCore();
+const [{digest}] = await Promise.all(['protocol.mjs'].map(load));
+const physics = newCore(), newMatch = () => physics.newMatch();
 const {spans} = JSON.parse(await readFile(source, 'utf8'));
 const checkpoints = replay(physics, newMatch(), digest, {spans});
 await writeFile(output, JSON.stringify({version, spans, checkpoints}, null, 2) + '\n');

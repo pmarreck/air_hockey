@@ -4,7 +4,7 @@
 // to it, and its effects arrive in `handlers`.
 import {build} from './build-info.mjs';
 import {createCore,fetchVerified,loadRocCore,loadRocModules} from './core-wasm.mjs';
-import {finished,HZ,newMatch,TABLE} from './match.mjs';
+import {finished,HZ,TABLE} from './match.mjs';
 import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
 import {qrImage} from './qr.mjs';
@@ -45,8 +45,9 @@ const SIDES_KEY='air-hockey-sides';
 const swapped=(()=>{ try { return localStorage.getItem(SIDES_KEY)==='swapped'; } catch { return false; } })();
 document.documentElement.dataset.sides=swapped?'swapped':'normal';
 // The game opens with practice paused at its first tick; a tap on the table
-// starts it, and goes on with a paused practice.
-let state=newMatch(), input=state.mallets[1], paced=input, paused=true;
+// starts it, and goes on with a paused practice. There is no match to show
+// until the core that makes matches has loaded.
+let state=null, input=null, paced=null, paused=true;
 // This player's air switch, 0 or 1, which travels with each aim: the air is
 // on while both players' switches agree. airOn is whether the air is on or
 // coming on, as the interface last heard it.
@@ -69,7 +70,7 @@ const scored=()=>ui?.score(state.score,finished(state));
 
 function reset(role) {
   pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
-  pointer=steering(); state=newMatch(); debt=0; cpu=null; paused=false; airSwitch=0; airOn=true; airLevel=1;
+  pointer=steering(); state=physics.newMatch(); debt=0; cpu=null; paused=false; airSwitch=0; airOn=true; airLevel=1;
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
 }
@@ -311,7 +312,8 @@ document.addEventListener('close',event=>{
 },true);
 
 canvas.addEventListener('pointerdown',event=>{
-  if (mode==='practice' && paused && physics) { paused=false; ui.paused(false); }
+  if (!state) return;
+  if (mode==='practice' && paused) { paused=false; ui.paused(false); }
   const point=rink.target(event.clientX,event.clientY,side);
   if (!pointer.down(event.pointerId,side===1 ? point[1]>=TABLE.middleY : point[1]<=TABLE.middleY)) return;
   canvas.setPointerCapture(event.pointerId);
@@ -327,7 +329,7 @@ for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.ad
 });
 canvas.addEventListener('keydown',event=>{
   const move={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
-  if (!move) return;
+  if (!move || !input) return;
   event.preventDefault();
   const step=side===0?-.045:.045;
   input=[Math.max(0,Math.min(TABLE.width,input[0]+step*move[0])),
@@ -358,7 +360,7 @@ function frame(now) {
     if (ticks) { paced=input; followAir(); }
     debt-=ticks*duration;
   }
-  rink.render(state,side);
+  if (state) rink.render(state,side);
   if (audio.heard()!==heardShown) document.documentElement.dataset.heard=heardShown=audio.heard();
   requestAnimationFrame(frame);
 }
@@ -394,6 +396,7 @@ requestAnimationFrame(frame);
 try {
   physics=await loadRocCore();
   rocModules=await loadRocModules();
+  state=physics.newMatch(); input=state.mallets[1]; paced=input;
   ui.ready();
   document.documentElement.dataset.ready='true';
   document.documentElement.dataset.build=build.revision;

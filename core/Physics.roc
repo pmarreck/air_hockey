@@ -5,8 +5,13 @@
 ## mul!, div!, hypot! and exp!. Negation, comparisons and conversions of small
 ## integers are exact and stay native. Constants derived from literals at the
 ## top level are evaluated when the core is compiled and ship as bytes.
+##
+## The table's adjustable numbers (sizes, bounce, grip, friction, speeds, the
+## winning score) are not constants: each match carries them in its state as
+## a World, converted once from the match's settings (core/Settings.roc).
 
 import pf.CoreMath
+import Settings
 
 Physics :: [].{
 	Point : { x : F64, y : F64 }
@@ -21,6 +26,40 @@ Physics :: [].{
 	## on while the two players' switches agree, so either can turn it off.
 	Target : { x : F64, y : F64, lifted : Bool, air_switch : Bool }
 
+	## The table's numbers for one match, from its settings by `world!`:
+	## the table's size (fixed, carried so the page can draw it), the winning
+	## score, the puck's and paddles' radii `r` and `mr`, the goal posts'
+	## centers, the share of a held paddle's push a paddle of the chosen
+	## weight gives (`share`, 1 for a held paddle), how much the puck's weight
+	## scales air drag, each surface's restitution and grip (the rail's as
+	## its whole impulse factor, 1 plus its restitution), the glide's exponent
+	## per substep, air drag per meter, friction with the air off in m/s², the
+	## paddles' and puck's top speeds, and the slope's pull toward the south
+	## goal in m/s².
+	World : {
+		width : F64,
+		height : F64,
+		won_at : U64,
+		r : F64,
+		mr : F64,
+		left_post : F64,
+		right_post : F64,
+		share : F64,
+		drag_weight : F64,
+		paddle_bounce : F64,
+		rail_impulse : F64,
+		post_bounce : F64,
+		paddle_grip : F64,
+		rail_grip : F64,
+		post_grip : F64,
+		glide : F64,
+		air_drag : F64,
+		air_off : F64,
+		paddle_top : F64,
+		puck_top : F64,
+		slope : F64,
+	}
+
 	## `air` is how hard the blower runs, from 0 (off) to 1 (full).
 	State : {
 		tick : U64,
@@ -30,10 +69,45 @@ Physics :: [].{
 		north : Mallet,
 		south : Mallet,
 		air : F64,
+		world : World,
 	}
 
-	new_match : () -> State
-	new_match = || {
+	## The numbers for a match with these settings. Each is one correctly
+	## rounded division of two whole numbers, which lands on the same double
+	## as the decimal it spells, so the default settings give exactly the
+	## constants the physics used before it had settings.
+	world! : Settings.Values => World
+	world! = |s| {
+		over! : I64, I64 => F64
+		over! = |n, d| div!(n.to_f64(), d.to_f64())
+		{
+			width,
+			height,
+			won_at: s.winning_score.to_u64_wrap(),
+			r: over!(s.puck_mm, 2000),
+			mr: over!(s.paddle_mm, 2000),
+			left_post: over!(1220 - s.goal_mm, 2000),
+			right_post: over!(1220 + s.goal_mm, 2000),
+			share: if (s.paddle_g == Settings.held) 1.0 else over!(s.paddle_g, s.puck_g + s.paddle_g),
+			drag_weight: over!(50, s.puck_g),
+			paddle_bounce: over!(s.paddle_bounce, 100),
+			rail_impulse: over!(100 + s.rail_bounce, 100),
+			post_bounce: over!(s.post_bounce, 100),
+			paddle_grip: over!(s.paddle_grip, 100),
+			rail_grip: over!(s.rail_grip, 100),
+			post_grip: over!(s.post_grip, 100),
+			glide: over!(s.glide, 48000),
+			air_drag: over!(s.air_drag, 100),
+			air_off: over!(s.air_off, 10),
+			paddle_top: over!(s.paddle_top, 10),
+			puck_top: over!(s.puck_top, 10),
+			slope: over!(s.slope, 10),
+		}
+	}
+
+	## A new match on a table with these numbers.
+	start : World -> State
+	start = |world| {
 		tick: 0,
 		north_score: 0,
 		south_score: 0,
@@ -41,10 +115,14 @@ Physics :: [].{
 		north: { x: 0.61, y: 0.34, lifted: Bool.False, carrying: Bool.False },
 		south: { x: 0.61, y: 2.0, lifted: Bool.False, carrying: Bool.False },
 		air: 1.0,
+		world,
 	}
 
+	new_match! : Settings.Values => State
+	new_match! = |settings| start(world!(settings))
+
 	finished : State -> Bool
-	finished = |state| state.north_score >= won_at or state.south_score >= won_at
+	finished = |state| state.north_score >= state.world.won_at or state.south_score >= state.world.won_at
 
 	## Advance one tick with the two mallet targets.
 	step! : State, Target, Target => State
@@ -62,28 +140,36 @@ Physics :: [].{
 			} else {
 				0.0
 			}
-		slide_decay = CoreMath.exp!(F64.negate(0.00075))
+		table = derive!(state.world)
+		slide_decay = CoreMath.exp!(F64.negate(state.world.glide))
 		spin_decay = CoreMath.exp!(F64.negate(0.001))
 		# Below full air the puck drags on the table, harder as the air fails.
 		off = if (air < 1.0) sub!(1.0, air) else 0.0
-		decay = { slide: slide_decay, spin: spin_decay, brake: mul!(off, drag_brake), spin_brake: mul!(off, drag_spin_brake) }
-		substep!({ ..state, air }, north_target, south_target, decay, 0)
+		decay = { slide: slide_decay, spin: spin_decay, brake: mul!(off, table.brake), spin_brake: mul!(off, drag_spin_brake) }
+		substep!({ ..state, air }, north_target, south_target, decay, table, 0)
 	}
 
 	## The practice opponent's target for the north mallet.
 	bot! : State => Point
 	bot! = |state| {
 		puck = state.puck
+		world = state.world
+		table = derive!(world)
 		if puck.y < middle_y {
 			if CoreMath.hypot!(puck.vx, puck.vy) < 1.0 {
 				# A slow puck on this half would otherwise come to rest out of reach.
-				return shoot!(puck, { x: state.north.x, y: state.north.y })
+				return shoot!(puck, { x: state.north.x, y: state.north.y }, table)
 			}
 			if puck.vy < 0.0 {
-				return { x: puck.x, y: clamp(sub!(puck.y, 0.095), 0.13, 0.8) }
+				# Strike from just behind the puck, within reach of it.
+				behind = fmin(0.095, mul!(table.mallet_overlap, 0.61))
+				return { x: puck.x, y: clamp(sub!(puck.y, behind), 0.13, 0.8) }
 			}
 		}
-		{ x: clamp(add!(puck.x, mul!(puck.vx, 0.17)), 0.25, 0.97), y: 0.34 }
+		# Guard the goal, wider for a wide goal.
+		low = fmin(0.25, fmax(world.left_post, world.mr))
+		high = fmax(0.97, fmin(world.right_post, table.outer_mallet))
+		{ x: clamp(add!(puck.x, mul!(puck.vx, 0.17)), low, high), y: 0.34 }
 	}
 }
 
@@ -107,8 +193,62 @@ Motion : { x : F64, y : F64, vx : F64, vy : F64, lifted : Bool, carrying : Bool,
 ## it drags on the table without it.
 Decay : { slide : F64, spin : F64, brake : F64, spin_brake : F64 }
 
-won_at : U64
-won_at = 7
+## What the puck meets at a paddle or a post: its restitution, how much
+## friction can act as a share of the normal impulse, and the share of the
+## impulse that reaches the puck.
+Surface : { bounce : F64, grip : F64, share : F64 }
+
+## Numbers the step derives from a world, once a tick: where the rails stop
+## the puck's center, where the goal lines lie, the paddles' limits, contact
+## distances, the air's drag and the air-off brake per substep, the slope's
+## pull per substep, and where each half serves from.
+Derived : {
+	world : Physics.World,
+	right : F64,
+	bottom : F64,
+	far_goal : F64,
+	near_goal : F64,
+	outer_mallet : F64,
+	max_north : F64,
+	min_south : F64,
+	south_limit : F64,
+	mallet_overlap : F64,
+	post_overlap : F64,
+	dead_south : F64,
+	air_drag : F64,
+	brake : F64,
+	slope : F64,
+	serve_north : F64,
+	serve_south : F64,
+}
+
+## Past `dead_south` a puck at rest against the south end wall is out of
+## every mallet's reach from behind. A serve clears a paddle at its home
+## spot, 0.34 m from its end, by 2 cm; at the default sizes that leaves
+## today's spots, 0.52 m from each end.
+derive! : Physics.World => Derived
+derive! = |world| {
+	mallet_overlap = add!(world.r, world.mr)
+	{
+		world,
+		right: sub!(width, world.r),
+		bottom: sub!(height, world.r),
+		far_goal: add!(height, world.r),
+		near_goal: F64.negate(world.r),
+		outer_mallet: sub!(width, world.mr),
+		max_north: sub!(middle_y, world.mr),
+		min_south: add!(middle_y, world.mr),
+		south_limit: sub!(height, world.mr),
+		mallet_overlap,
+		post_overlap: add!(world.r, post),
+		dead_south: sub!(height, mallet_overlap),
+		air_drag: mul!(mul!(world.air_drag, world.drag_weight), h),
+		brake: mul!(world.air_off, h),
+		slope: mul!(world.slope, h),
+		serve_north: fmax(0.52, add!(add!(0.34, mallet_overlap), 0.02)),
+		serve_south: fmin(1.82, sub!(sub!(2.0, mallet_overlap), 0.02)),
+	}
+}
 
 width : F64
 width = 1.22
@@ -122,21 +262,6 @@ middle_x = 0.61
 middle_y : F64
 middle_y = 1.17
 
-## Physics version 2 made the goal mouths and the mallets twice regulation
-## size; version 3 made the puck half again as wide, a 55.5 mm radius. They
-## match TABLE in web/match.mjs, which the renderer draws from.
-left_post : F64
-left_post = 0.30
-
-right_post : F64
-right_post = 0.92
-
-r : F64
-r = 0.0555
-
-mr : F64
-mr = 0.101
-
 post : F64
 post = 0.012
 
@@ -148,65 +273,10 @@ h = 0.0020833333333333333
 air_ramp : F64
 air_ramp = 1.0 / 120.0
 
-## With the air off the puck slides on the table itself, and friction brakes
-## it by 5 m/s per second (a friction coefficient of about 0.5) and its spin
-## by 100 rad/s per second: this much in a substep.
-drag_brake : F64
-drag_brake = 5.0 * h
-
+## With the air off the puck's spin brakes by 100 rad/s per second: this much
+## in a substep. (Its speed brakes by the world's `air_off`.)
 drag_spin_brake : F64
 drag_spin_brake = 100.0 * h
-
-## Air drag per substep for each meter per second of speed: 0.6 per meter
-## of travel, times h.
-air_drag : F64
-air_drag = 0.6 * h
-
-## How much friction can act where the puck slides across a mallet, post or
-## rail, as a share of the collision's normal impulse.
-mallet_grip : F64
-mallet_grip = 0.25
-
-post_grip : F64
-post_grip = 0.10
-
-rail_grip : F64
-rail_grip = 0.15
-
-right : F64
-right = width - r
-
-bottom : F64
-bottom = height - r
-
-far_goal : F64
-far_goal = height + r
-
-near_goal : F64
-near_goal = F64.negate(r)
-
-outer_mallet : F64
-outer_mallet = width - mr
-
-max_north : F64
-max_north = middle_y - mr
-
-min_south : F64
-min_south = middle_y + mr
-
-south_limit : F64
-south_limit = height - mr
-
-mallet_overlap : F64
-mallet_overlap = r + mr
-
-post_overlap : F64
-post_overlap = r + post
-
-## Past this line a puck at rest against the south end wall is out of every
-## mallet's reach from behind.
-dead_south : F64
-dead_south = height - mallet_overlap
 
 ## WebAssembly's f64.max and f64.min, which CoreMath's clamp uses: NaN wins,
 ## and +0 counts as larger than -0. F64.max and F64.min compare with `>` and
@@ -250,13 +320,14 @@ clamp = |value, low, high| fmin(fmax(value, low), high)
 ## down at its usual top speed, over the puck, and lands when it gets there:
 ## at once on the spot it hovers over, or at the end of the tick (`last`) in
 ## which it arrives.
-striker! : Physics.Mallet, Physics.Target, Bool, F64, Bool => Motion
-striker! = |pos, target, north, time_left, last| {
+striker! : Physics.Mallet, Physics.Target, Bool, F64, Bool, Derived => Motion
+striker! = |pos, target, north, time_left, last, table| {
 	if target.lifted {
 		return { x: pos.x, y: pos.y, vx: 0.0, vy: 0.0, lifted: Bool.True, carrying: Bool.False, landed: Bool.False }
 	}
-	x = clamp(target.x, mr, outer_mallet)
-	y = if (north) clamp(target.y, mr, max_north) else clamp(target.y, min_south, south_limit)
+	top = table.world.paddle_top
+	x = clamp(target.x, table.world.mr, table.outer_mallet)
+	y = if (north) clamp(target.y, table.world.mr, table.max_north) else clamp(target.y, table.min_south, table.south_limit)
 	dx = sub!(x, pos.x)
 	dy = sub!(y, pos.y)
 	distance = CoreMath.hypot!(dx, dy)
@@ -264,20 +335,23 @@ striker! = |pos, target, north, time_left, last| {
 		return { x: pos.x, y: pos.y, vx: 0.0, vy: 0.0, lifted: Bool.False, carrying: pos.carrying, landed: pos.lifted }
 	}
 	needed = div!(distance, time_left)
-	speed = clamp(needed, 0.0, 6.4)
+	speed = clamp(needed, 0.0, top)
 	vx = mul!(div!(dx, distance), speed)
 	vy = mul!(div!(dy, distance), speed)
-	lands = pos.lifted and last and needed <= 6.4
+	lands = pos.lifted and last and needed <= top
 	{ x: add!(pos.x, mul!(vx, h)), y: add!(pos.y, mul!(vy, h)), vx, vy, lifted: pos.lifted and !lands, carrying: pos.carrying, landed: lands }
 }
 
 ## Whether the puck overlaps a paddle, so a paddle set down there holds it.
-under! : Physics.Puck, Motion => Bool
-under! = |puck, paddle| CoreMath.hypot!(sub!(puck.x, paddle.x), sub!(puck.y, paddle.y)) < mallet_overlap
+under! : Physics.Puck, Motion, Derived => Bool
+under! = |puck, paddle, table| CoreMath.hypot!(sub!(puck.x, paddle.x), sub!(puck.y, paddle.y)) < table.mallet_overlap
 
-## Resolve the puck against a round body at (cx, cy) moving at (cvx, cvy).
-hit! : Physics.Puck, F64, F64, F64, F64, F64, F64, F64 => Physics.Puck
-hit! = |puck, cx, cy, cvx, cvy, clearance, restitution, grip| {
+## Resolve the puck, of radius `r`, against a round body at (cx, cy) moving
+## at (cvx, cvy). A paddle lighter than a held one passes on only its
+## surface's `share` of the bounce and of the friction; pushing the puck out
+## of the body is the same either way, so it never passes through.
+hit! : Physics.Puck, F64, F64, F64, F64, F64, Surface, F64 => Physics.Puck
+hit! = |puck, cx, cy, cvx, cvy, clearance, surface, r| {
 	dx = sub!(puck.x, cx)
 	dy = sub!(puck.y, cy)
 	distance = CoreMath.hypot!(dx, dy)
@@ -310,79 +384,89 @@ hit! = |puck, cx, cy, cvx, cvy, clearance, restitution, grip| {
 	}
 	tx = F64.negate(ny)
 	ty = nx
-	normal_impulse = mul!(F64.negate(incoming), add!(1.0, restitution))
+	normal_impulse = mul!(F64.negate(incoming), add!(1.0, surface.bounce))
 	slip = sub!(add!(mul!(vx, tx), mul!(vy, ty)), mul!(puck.spin, r))
-	friction_limit = mul!(normal_impulse, grip)
+	friction_limit = mul!(normal_impulse, surface.grip)
 	slip_impulse = clamp(mul!(slip, F64.negate(0.29)), F64.negate(friction_limit), friction_limit)
+	# Multiplying by a share of 1 is exact, so a held paddle hits as before.
+	pushed = mul!(normal_impulse, surface.share)
+	slipped = mul!(slip_impulse, surface.share)
 	{
 		x,
 		y,
-		vx: add!(add!(puck.vx, mul!(nx, normal_impulse)), mul!(tx, slip_impulse)),
-		vy: add!(add!(puck.vy, mul!(ny, normal_impulse)), mul!(ty, slip_impulse)),
-		spin: sub!(puck.spin, div!(mul!(slip_impulse, 2.0), r)),
+		vx: add!(add!(puck.vx, mul!(nx, pushed)), mul!(tx, slipped)),
+		vy: add!(add!(puck.vy, mul!(ny, pushed)), mul!(ty, slipped)),
+		spin: sub!(puck.spin, div!(mul!(slipped, 2.0), r)),
 	}
 }
 
 ## Bounce the puck off a rail with inward normal (nx, ny).
-rail! : Physics.Puck, F64, F64 => Physics.Puck
-rail! = |puck, nx, ny| {
+rail! : Physics.Puck, F64, F64, Physics.World => Physics.Puck
+rail! = |puck, nx, ny, world| {
 	incoming = add!(mul!(puck.vx, nx), mul!(puck.vy, ny))
 	if incoming >= 0.0 {
 		return puck
 	}
 	tx = F64.negate(ny)
 	ty = nx
-	impulse = mul!(incoming, F64.negate(1.88))
-	limit = mul!(impulse, rail_grip)
-	slip = sub!(add!(mul!(puck.vx, tx), mul!(puck.vy, ty)), mul!(puck.spin, r))
+	impulse = mul!(incoming, F64.negate(world.rail_impulse))
+	limit = mul!(impulse, world.rail_grip)
+	slip = sub!(add!(mul!(puck.vx, tx), mul!(puck.vy, ty)), mul!(puck.spin, world.r))
 	tangential = clamp(mul!(slip, F64.negate(0.25)), F64.negate(limit), limit)
 	{
 		..puck,
 		vx: add!(add!(puck.vx, mul!(nx, impulse)), mul!(tx, tangential)),
 		vy: add!(add!(puck.vy, mul!(ny, impulse)), mul!(ty, tangential)),
-		spin: sub!(puck.spin, div!(mul!(tangential, 2.0), r)),
+		spin: sub!(puck.spin, div!(mul!(tangential, 2.0), world.r)),
 	}
 }
 
-slide! : Physics.Puck, Motion, Motion, Decay => Physics.Puck
-slide! = |puck, north, south, decay| {
+slide! : Physics.Puck, Motion, Motion, Decay, Derived => Physics.Puck
+slide! = |puck, north, south, decay, table| {
+	world = table.world
+	r = world.r
 	moved =
 		if north.carrying or south.carrying {
 			# Held under a paddle's rim, the puck moves with the paddle.
 			carrier = if (north.carrying) north else south
 			{ x: add!(puck.x, mul!(carrier.vx, h)), y: add!(puck.y, mul!(carrier.vy, h)), vx: carrier.vx, vy: carrier.vy, spin: 0.0 }
 		} else {
+			# A sloped table pulls the puck toward the south goal, or the north.
+			tilted = if (table.slope == 0.0) puck else { ..puck, vy: add!(puck.vy, table.slope) }
 			# Table friction and air drag, which grows with the speed.
-			slowed = div!(decay.slide, add!(1.0, mul!(air_drag, CoreMath.hypot!(puck.vx, puck.vy))))
+			slowed = div!(decay.slide, add!(1.0, mul!(table.air_drag, CoreMath.hypot!(tilted.vx, tilted.vy))))
 			slid = {
-				x: add!(puck.x, mul!(puck.vx, h)),
-				y: add!(puck.y, mul!(puck.vy, h)),
-				vx: mul!(puck.vx, slowed),
-				vy: mul!(puck.vy, slowed),
-				spin: mul!(puck.spin, decay.spin),
+				x: add!(tilted.x, mul!(tilted.vx, h)),
+				y: add!(tilted.y, mul!(tilted.vy, h)),
+				vx: mul!(tilted.vx, slowed),
+				vy: mul!(tilted.vy, slowed),
+				spin: mul!(tilted.spin, decay.spin),
 			}
 			if (decay.brake > 0.0) drag!(slid, decay) else slid
 		}
+	paddle = { bounce: world.paddle_bounce, grip: world.paddle_grip, share: world.share }
+	posts = { bounce: world.post_bounce, grip: world.post_grip, share: 1.0 }
+	overlap = table.mallet_overlap
 	# A lifted paddle passes over the puck; a carrying one holds it.
-	by_north = if (north.lifted or north.carrying) moved else hit!(moved, north.x, north.y, north.vx, north.vy, mallet_overlap, 0.91, mallet_grip)
-	by_south = if (south.lifted or south.carrying) by_north else hit!(by_north, south.x, south.y, south.vx, south.vy, mallet_overlap, 0.91, mallet_grip)
-	post1 = hit!(by_south, left_post, 0.0, 0.0, 0.0, post_overlap, 0.84, post_grip)
-	post2 = hit!(post1, right_post, 0.0, 0.0, 0.0, post_overlap, 0.84, post_grip)
-	post3 = hit!(post2, left_post, height, 0.0, 0.0, post_overlap, 0.84, post_grip)
-	post4 = hit!(post3, right_post, height, 0.0, 0.0, post_overlap, 0.84, post_grip)
-	west = if (post4.x < r) rail!({ ..post4, x: r }, 1.0, 0.0) else post4
-	east = if (west.x > right) rail!({ ..west, x: right }, F64.negate(1.0), 0.0) else west
+	by_north = if (north.lifted or north.carrying) moved else hit!(moved, north.x, north.y, north.vx, north.vy, overlap, paddle, r)
+	by_south = if (south.lifted or south.carrying) by_north else hit!(by_north, south.x, south.y, south.vx, south.vy, overlap, paddle, r)
+	post1 = hit!(by_south, world.left_post, 0.0, 0.0, 0.0, table.post_overlap, posts, r)
+	post2 = hit!(post1, world.right_post, 0.0, 0.0, 0.0, table.post_overlap, posts, r)
+	post3 = hit!(post2, world.left_post, height, 0.0, 0.0, table.post_overlap, posts, r)
+	post4 = hit!(post3, world.right_post, height, 0.0, 0.0, table.post_overlap, posts, r)
+	west = if (post4.x < r) rail!({ ..post4, x: r }, 1.0, 0.0, world) else post4
+	east = if (west.x > table.right) rail!({ ..west, x: table.right }, F64.negate(1.0), 0.0, world) else west
 	ends =
-		if east.x <= left_post or east.x >= right_post {
-			north_end = if (east.y < r) rail!({ ..east, y: r }, 0.0, 1.0) else east
-			if (north_end.y > bottom) rail!({ ..north_end, y: bottom }, 0.0, F64.negate(1.0)) else north_end
+		if east.x <= world.left_post or east.x >= world.right_post {
+			north_end = if (east.y < r) rail!({ ..east, y: r }, 0.0, 1.0, world) else east
+			if (north_end.y > table.bottom) rail!({ ..north_end, y: table.bottom }, 0.0, F64.negate(1.0), world) else north_end
 		} else {
 			east
 		}
 	speed = CoreMath.hypot!(ends.vx, ends.vy)
 	limited =
-		if speed > 16.0 {
-			factor = div!(16.0, speed)
+		if speed > world.puck_top {
+			factor = div!(world.puck_top, speed)
 			{ ..ends, vx: mul!(ends.vx, factor), vy: mul!(ends.vy, factor) }
 		} else {
 			ends
@@ -407,77 +491,59 @@ drag! = |puck, decay| {
 	{ ..puck, vx: mul!(puck.vx, scale), vy: mul!(puck.vy, scale), spin }
 }
 
-substep! : Physics.State, Physics.Target, Physics.Target, Decay, U64 => Physics.State
-substep! = |state, north_target, south_target, decay, slice| {
+substep! : Physics.State, Physics.Target, Physics.Target, Decay, Derived, U64 => Physics.State
+substep! = |state, north_target, south_target, decay, table, slice| {
 	if slice == 4 {
 		return { ..state, tick: state.tick + 1 }
 	}
 	time_left = mul!(h, (4 - slice).to_f64())
-	north_moved = striker!(state.north, north_target, Bool.True, time_left, slice == 3)
-	south_moved = striker!(state.south, south_target, Bool.False, time_left, slice == 3)
+	north_moved = striker!(state.north, north_target, Bool.True, time_left, slice == 3, table)
+	south_moved = striker!(state.south, south_target, Bool.False, time_left, slice == 3, table)
 	# A paddle set down partly over the puck catches it under its rim.
-	north = if (north_moved.landed and !south_moved.carrying and under!(state.puck, north_moved)) { ..north_moved, carrying: Bool.True } else north_moved
-	south = if (south_moved.landed and !north.carrying and under!(state.puck, south_moved)) { ..south_moved, carrying: Bool.True } else south_moved
-	puck = slide!(state.puck, north, south, decay)
+	north = if (north_moved.landed and !south_moved.carrying and under!(state.puck, north_moved, table)) { ..north_moved, carrying: Bool.True } else north_moved
+	south = if (south_moved.landed and !north.carrying and under!(state.puck, south_moved, table)) { ..south_moved, carrying: Bool.True } else south_moved
+	puck = slide!(state.puck, north, south, decay, table)
 	# The rim lets go of a puck that a collision pushed out from under it.
-	north_holds = north.carrying and under!(puck, north)
-	south_holds = south.carrying and under!(puck, south)
+	north_holds = north.carrying and under!(puck, north, table)
+	south_holds = south.carrying and under!(puck, south, table)
 	moved = {
 		..state,
 		puck,
 		north: { x: north.x, y: north.y, lifted: north.lifted, carrying: north_holds },
 		south: { x: south.x, y: south.y, lifted: south.lifted, carrying: south_holds },
 	}
-	if puck.y < near_goal or puck.y > far_goal {
+	if puck.y < table.near_goal or puck.y > table.far_goal {
 		# The side that conceded serves.
 		let_go = { ..moved, north: { ..moved.north, carrying: Bool.False }, south: { ..moved.south, carrying: Bool.False } }
 		scored =
-			if puck.y < near_goal {
-				{ ..let_go, south_score: let_go.south_score + 1, puck: serve(Bool.True) }
+			if puck.y < table.near_goal {
+				{ ..let_go, south_score: let_go.south_score + 1, puck: serve(Bool.True, table) }
 			} else {
-				{ ..let_go, north_score: let_go.north_score + 1, puck: serve(Bool.False) }
+				{ ..let_go, north_score: let_go.north_score + 1, puck: serve(Bool.False, table) }
 			}
 		return { ..scored, tick: scored.tick + 1 }
 	}
 	# A puck at rest against an end wall, where no mallet can get behind it,
 	# would stall the game. That half's player serves it again, unless a
 	# paddle holds it.
-	if !north_holds and !south_holds and (puck.y < mallet_overlap or puck.y > dead_south) and CoreMath.hypot!(puck.vx, puck.vy) < 0.01 {
-		return substep!({ ..moved, puck: serve(puck.y < middle_y) }, north_target, south_target, decay, slice + 1)
+	if !north_holds and !south_holds and (puck.y < table.mallet_overlap or puck.y > table.dead_south) and CoreMath.hypot!(puck.vx, puck.vy) < 0.01 {
+		return substep!({ ..moved, puck: serve(puck.y < middle_y, table) }, north_target, south_target, decay, table, slice + 1)
 	}
-	substep!(moved, north_target, south_target, decay, slice + 1)
+	substep!(moved, north_target, south_target, decay, table, slice + 1)
 }
 
 ## A serve from one half toward the middle, clear of a mallet at its home spot.
-serve : Bool -> Physics.Puck
-serve = |north|
+serve : Bool, Derived -> Physics.Puck
+serve = |north, table|
 	if north {
-		{ x: middle_x, y: 0.52, vx: 0.0, vy: 0.5, spin: 0.0 }
+		{ x: middle_x, y: table.serve_north, vx: 0.0, vy: 0.5, spin: 0.0 }
 	} else {
-		{ x: middle_x, y: 1.82, vx: 0.0, vy: F64.negate(0.5), spin: 0.0 }
+		{ x: middle_x, y: table.serve_south, vx: 0.0, vy: F64.negate(0.5), spin: 0.0 }
 	}
 
-# Distances for lining up a shot, in multiples of mallet-to-puck contact.
-behind : F64
-behind = F64.negate(mallet_overlap * 0.5)
-
-touching : F64
-touching = F64.negate(mallet_overlap)
-
-clear_side : F64
-clear_side = mallet_overlap * 1.1
-
-wide : F64
-wide = mallet_overlap * 1.4
-
-windup : F64
-windup = F64.negate(mallet_overlap * 1.6)
-
-committed : F64
-committed = mallet_overlap * 1.7
-
-reachable : Physics.Point -> Bool
-reachable = |p| p.x >= mr and p.x <= outer_mallet and p.y >= mr and p.y <= max_north
+## Whether the north mallet can reach a point.
+reachable : Physics.Point, Derived -> Bool
+reachable = |p, table| p.x >= table.world.mr and p.x <= table.outer_mallet and p.y >= table.world.mr and p.y <= table.max_north
 
 ## Shoot a slow puck toward the far goal. Work in a frame along the line from
 ## the puck to that goal: line up behind the puck, then drive at it. A mallet
@@ -490,8 +556,16 @@ reachable = |p| p.x >= mr and p.x <= outer_mallet and p.y >= mr and p.y <= max_n
 ## shot aims at the puck's center, which the striker reaches at full speed. A
 ## mallet close behind the puck and within 60 degrees of the line stays
 ## committed, so a shot that drifts slightly as it closes still lands.
-shoot! : Physics.Puck, Physics.Point => Physics.Point
-shoot! = |puck, mallet| {
+## Distances for lining up are multiples of mallet-to-puck contact.
+shoot! : Physics.Puck, Physics.Point, Derived => Physics.Point
+shoot! = |puck, mallet, table| {
+	overlap = table.mallet_overlap
+	behind = F64.negate(mul!(overlap, 0.5))
+	touching = F64.negate(overlap)
+	clear_side = mul!(overlap, 1.1)
+	wide = mul!(overlap, 1.4)
+	windup = F64.negate(mul!(overlap, 1.6))
+	committed = mul!(overlap, 1.7)
 	x = puck.x
 	y = puck.y
 	gx = sub!(middle_x, x)
@@ -517,15 +591,15 @@ shoot! = |puck, mallet| {
 	}
 	if along < touching {
 		spot = at!(windup, 0.0)
-		return if (reachable(spot) or !angled_in) spot else { x, y }
+		return if (reachable(spot, table) or !angled_in) spot else { x, y }
 	}
 	side = if (across < 0.0) F64.negate(wide) else wide
-	if angled_in and !reachable(at!(windup, side)) {
+	if angled_in and !reachable(at!(windup, side), table) {
 		return { x, y }
 	}
 	# No room beside the puck on this side: get clear ahead, then cross over.
-	if !reachable(at!(0.0, side)) and reachable(at!(0.0, F64.negate(side))) {
-		return if (along < mallet_overlap) at!(wide, across) else at!(along, F64.negate(side))
+	if !reachable(at!(0.0, side), table) and reachable(at!(0.0, F64.negate(side)), table) {
+		return if (along < overlap) at!(wide, across) else at!(along, F64.negate(side))
 	}
 	if across >= clear_side or across <= F64.negate(clear_side) {
 		return at!(windup, side)

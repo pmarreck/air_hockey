@@ -40,12 +40,12 @@ Lockstep :: [].{
 	## What to draw: the state, and 0 live, 1 frozen, 2 predicting or 3 stalled.
 	Shown : { state : Physics.State, status : U64 }
 
-	## A session for `side` 0 (north, the guest) or 1 (south, the host). Ticks 1
-	## through `delay` use the starting mallet positions, scheduled as ordinary
-	## inputs so both peers send and confirm them the same way.
-	new : U64, U64, U64, U64 -> Session
-	new = |side, delay, freeze, window| {
-		start = Physics.new_match()
+	## A session from the match `start` for `side` 0 (north, the guest) or 1
+	## (south, the host). Ticks 1 through `delay` use the starting mallet
+	## positions, scheduled as ordinary inputs so both peers send and confirm
+	## them the same way.
+	new : Physics.State, U64, U64, U64, U64 -> Session
+	new = |start, side, delay, freeze, window| {
 		own = if (side == 0) start_north else start_south
 		other = if (side == 0) start_south else start_north
 		{
@@ -231,7 +231,7 @@ repeat = |input, count| {
 	$list
 }
 
-## Physics.new_match's mallet positions, (0.61, 0.34) and (0.61, 2.0), in
+## Physics.start's mallet positions, (0.61, 0.34) and (0.61, 2.0), in
 ## tenths of a millimeter. tests/lockstep.test.mjs replays from the quantized
 ## new match, so a mismatch fails there as well as in the expect below.
 start_north : Lockstep.Input
@@ -333,20 +333,26 @@ power_of_256 : U64 -> U64
 power_of_256 = |n| if (n == 0) 1 else 256 * power_of_256(n - 1)
 
 expect power_of_256(7) == 72057594037927936
+
+## A world for the expectations below, which test scheduling and packets, not
+## the physics.
+test_world : Physics.World
+test_world = { width: 1.22, height: 2.34, won_at: 7, r: 0.0555, mr: 0.101, left_post: 0.3, right_post: 0.92, share: 1.0, drag_weight: 1.0, paddle_bounce: 0.91, rail_impulse: 1.88, post_bounce: 0.84, paddle_grip: 0.25, rail_grip: 0.15, post_grip: 0.1, glide: 0.00075, air_drag: 0.6, air_off: 5.0, paddle_top: 6.4, puck_top: 16.0, slope: 0.0 }
+
 expect {
-	start = Physics.new_match()
+	start = Physics.start(test_world)
 	decoded = |q| { x: q.x / 10000.0, y: q.y / 10000.0 }
 	decoded(start_north) == { x: start.north.x, y: start.north.y } and decoded(start_south) == { x: start.south.x, y: start.south.y }
 }
 expect repeat({ x: 1.0, y: 2.0, lifted: Bool.False, air_switch: Bool.False }, 3).len() == 3
 expect {
-	s = Lockstep.new(1, 3, 4, 36)
+	s = Lockstep.new(Physics.start(test_world), 1, 3, 4, 36)
 	scheduled = Lockstep.schedule(s, 5, { x: 1.0, y: 2.0, lifted: Bool.False, air_switch: Bool.False })
 	# Ticks 1..3 are prefilled; tick 8 is the sample, 4..7 repeat the last input.
 	scheduled.local.len() == 8 and local_end(scheduled) == 8
 }
 expect {
-	s = Lockstep.new(1, 3, 4, 36)
+	s = Lockstep.new(Physics.start(test_world), 1, 3, 4, 36)
 	longer = Lockstep.schedule(Lockstep.set_delay(Lockstep.schedule(s, 1, { x: 1.0, y: 1.0, lifted: Bool.False, air_switch: Bool.False }), 6), 2, { x: 2.0, y: 2.0, lifted: Bool.False, air_switch: Bool.False })
 	shorter = Lockstep.schedule(Lockstep.set_delay(longer, 2), 3, { x: 3.0, y: 3.0, lifted: Bool.False, air_switch: Bool.False })
 	# Tick 4 is the first sample; 5..7 repeat it and tick 8 is the second. With
@@ -354,12 +360,12 @@ expect {
 	local_end(longer) == 8 and longer.local.get(6) == Ok({ x: 1.0, y: 1.0, lifted: Bool.False, air_switch: Bool.False }) and local_end(shorter) == 8 and shorter.last_local == { x: 2.0, y: 2.0, lifted: Bool.False, air_switch: Bool.False }
 }
 expect {
-	s = Lockstep.new(1, 3, 4, 36)
+	s = Lockstep.new(Physics.start(test_world), 1, 3, 4, 36)
 	packet = Lockstep.outgoing(s)
 	packet.first == 1 and packet.inputs.len() == 3 and packet.ack == 0
 }
 expect {
-	s = Lockstep.new(0, 2, 4, 36)
+	s = Lockstep.new(Physics.start(test_world), 0, 2, 4, 36)
 	got = Lockstep.receive(s, { ack: 0, first: 1, inputs: [{ x: 1.0, y: 1.0, lifted: Bool.False, air_switch: Bool.False }, { x: 2.0, y: 2.0, lifted: Bool.False, air_switch: Bool.False }], check: { tick: 0, digest: 0 } })
 	again = Lockstep.receive(got, { ack: 1, first: 2, inputs: [{ x: 2.0, y: 2.0, lifted: Bool.False, air_switch: Bool.False }, { x: 3.0, y: 3.0, lifted: Bool.False, air_switch: Bool.False }], check: { tick: 0, digest: 0 } })
 	remote_known(again) == 3 and again.remote_ack == 1

@@ -1,6 +1,7 @@
 platform ""
 	requires {
 		[Session : session] for bot! : () => {},
+		new_match! : () => {},
 		session_event! : Session, U64 => Session,
 		session_new! : () => Session,
 		step! : () => {}
@@ -9,6 +10,7 @@ platform ""
 	packages {}
 	provides {
 		"roc_bot": bot_for_host!,
+		"roc_new_match": new_match_for_host!,
 		"roc_session_drop": session_drop_for_host,
 		"roc_session_event": session_event_for_host!,
 		"roc_session_new": session_new_for_host!,
@@ -29,7 +31,7 @@ platform ""
 		wasm32: {
 			inputs: ["host.wasm", app],
 			output: Shared,
-			exports: ["roc_step", "roc_bot", "air_io_ptr", "air_io_len", "air_session_start", "air_session_event"],
+			exports: ["roc_step", "roc_bot", "roc_new_match", "air_io_ptr", "air_io_len", "air_session_start", "air_session_event"],
 		},
 	}
 
@@ -41,6 +43,9 @@ step_for_host! = || step!()
 
 bot_for_host! : () => {}
 bot_for_host! = || bot!()
+
+new_match_for_host! : () => {}
+new_match_for_host! = || new_match!()
 
 # The host holds the session as an opaque box between calls and hands it back
 # with each event, so it never depends on the session's layout.

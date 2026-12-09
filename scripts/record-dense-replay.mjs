@@ -18,8 +18,8 @@ import {load, newCore} from '../tests/site.mjs';
 const [output, version, mode] = process.argv.slice(2);
 if (!output || !version || (mode && mode !== 'lift')) throw new Error('usage: node scripts/record-dense-replay.mjs OUTPUT.json VERSION [lift]');
 const lifting = mode === 'lift';
-const [{newMatch, finished, TABLE}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
-const physics = newCore();
+const [{finished, TABLE}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
+const physics = newCore(), newMatch = () => physics.newMatch();
 
 let seed = lifting ? 20261208n : 20261207n;
 const random = () => {

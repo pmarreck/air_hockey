@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {load, newCore} from './site.mjs';
 
-const [{newMatch, TABLE}, {digest}, {quantize}] = await Promise.all(['match.mjs', 'protocol.mjs', 'core-wasm.mjs'].map(load));
-const reference = newCore();
+const [{TABLE}, {digest}, {quantize}] = await Promise.all(['match.mjs', 'protocol.mjs', 'core-wasm.mjs'].map(load));
+const reference = newCore(), newMatch = () => reference.newMatch();
 const SETTINGS = {delay: 3, freeze: 4, window: 36};
 
 function generator(seed) {

@@ -5,8 +5,8 @@ import {test} from 'node:test';
 import {load, newCore} from './site.mjs';
 import {LEVELS, LEVEL_NAMES, opponent, READY} from '../web/opponent.mjs';
 
-const {newMatch, TABLE, HZ} = await load('match.mjs');
-const physics = newCore();
+const {TABLE, HZ} = await load('match.mjs');
+const physics = newCore(), newMatch = () => physics.newMatch();
 const parked = [.15, 2.0];
 
 test('the levels run from easiest to hardest, and an unknown level plays medium', () => {

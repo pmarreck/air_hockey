@@ -49,10 +49,11 @@ try {
   // The shipped Roc core, as the page loads it in Chromium's engine,
   // reproduces the recorded replay.
   const browserReplay=await host.evaluate(`(async()=>{
-    const [{newMatch},{digest},{loadRocCore}]=await Promise.all([
-      import('/match.mjs'),import('/protocol.mjs'),import('/core-wasm.mjs')]);
+    const [{digest},{loadRocCore}]=await Promise.all([
+      import('/protocol.mjs'),import('/core-wasm.mjs')]);
     const replay=${replay.toString()}, fixture=${JSON.stringify(fixture)};
-    return replay(await loadRocCore(),newMatch(),digest,fixture);
+    const core=await loadRocCore();
+    return replay(core,core.newMatch(),digest,fixture);
   })()`);
   assert.deepEqual(browserReplay,fixture.checkpoints);
   // Closing the lobby while a table opens abandons it for practice. The

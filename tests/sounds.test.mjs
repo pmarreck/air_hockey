@@ -6,8 +6,8 @@ import {test} from 'node:test';
 import {load, newCore} from './site.mjs';
 import {impulse, QUIET, sounds} from '../web/sounds.mjs';
 
-const {newMatch, TABLE} = await load('match.mjs');
-const physics = newCore();
+const {TABLE} = await load('match.mjs');
+const physics = newCore(), newMatch = () => physics.newMatch();
 
 // Mallets out of the puck's way, held where they are.
 const parked = [[.15, .34], [.15, 2.0]];
