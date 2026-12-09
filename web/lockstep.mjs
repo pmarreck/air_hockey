@@ -92,7 +92,7 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
   const side = role === 'host' ? 1 : 0, rtt = latency();
   let session = null, delay = 0, tick = 0, debt = 0, last = 0, aimed = null;
   let echo = 0, echoAt = 0, sentAt = -Infinity, holdUntil = 0, pings = 0, shown = null;
-  let repairAsked = -Infinity, compatible = false, mismatch = null;
+  let repairAsked = -Infinity, compatible = false, mismatch = null, world = null;
   // Whether the match is paused, and the number of the last pause or resume
   // either side made.
   let paused = false, pauseSeq = 0;
@@ -101,8 +101,11 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
 
   function start(chosen, table) {
     delay = chosen;
+    const first = core.newMatch(table);
+    // A repair keeps this table: same-build peers hold the same world.
+    world = first.world;
     // The paddle stays where the match puts it until the first touch.
-    aimed ??= quantize(core.newMatch(table).mallets[side]);
+    aimed ??= quantize(first.mallets[side]);
     session = core.startSession({side, delay, freeze: FREEZE, window: WINDOW, settings: table});
     last = now();
     onStarted?.({delay, settings: table});
@@ -164,7 +167,7 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
       } else if (message.type === 'repair' && role === 'host' && session) {
         sendControl({type: 'snapshot', snapshot: session.snapshot()});
       } else if (message.type === 'snapshot' && role === 'guest' && session) {
-        if (!validSnapshot(message.snapshot)) return false;
+        if (!validSnapshot(message.snapshot) || !WORLD_FIELDS.every(key => Object.is(message.snapshot.state.world[key], world[key]))) return false;
         session.restore(message.snapshot);
         repairAsked = -Infinity;
       }

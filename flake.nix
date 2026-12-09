@@ -155,7 +155,8 @@
         version = "0.1.0";
         src = pkgs.lib.fileset.toSource {
           root = ./.;
-          fileset = pkgs.lib.fileset.unions [ ./web ./scripts/package.mjs ./tests ./server.mjs ];
+          # The tests hold the page's world fields to the core's sources.
+          fileset = pkgs.lib.fileset.unions [ ./web ./scripts/package.mjs ./tests ./server.mjs ./core/Physics.roc ./core/main.roc ];
         };
         strictDeps = true;
         nativeBuildInputs = [ pkgs.nodejs pkgs.makeWrapper ];

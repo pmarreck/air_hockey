@@ -50,8 +50,8 @@ test('a bigger puck meets the rail at its own radius', () => {
 
 test('the goal widens to let the biggest puck through, and it scores', () => {
   const state = match({puck_mm: 300, goal_mm: 150}, {puck: [.61, .6, 0, -6, 0], mallets: parked});
-  assert.equal(state.world.leftPost, (1220 - 334) / 2000);
-  assert.equal(state.world.rightPost, (1220 + 334) / 2000);
+  assert.equal(state.world.leftPost, (1220 - 340) / 2000);
+  assert.equal(state.world.rightPost, (1220 + 340) / 2000);
   assert.deepEqual(run(state, 60).score, [0, 1]);
 });
 

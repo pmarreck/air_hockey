@@ -46,6 +46,21 @@ let heardShown=0;
 // holds them to their rules and hands them back, and practice and hosting
 // play exactly what it hands back, whether or not storage keeps them.
 const SETTINGS_KEY='air-hockey-settings';
+// Focus follows the table as it turns over: into the back once it shows (at
+// once without motion, otherwise as it turns edge-on), and as it closes to
+// Look inside, or on a phone to the Menu that button hides behind, unless
+// focus is elsewhere, such as on the table when a game gets under way.
+function followFocus() {
+  const back=document.getElementById('inside'), at=document.activeElement;
+  if (!back) return;
+  if (document.documentElement.dataset.inside==='open') {
+    if (getComputedStyle(back).visibility==='visible' && !back.contains(at)) document.getElementById('inside-back')?.focus({preventScroll:true});
+  } else if (!at || at===document.body || back.contains(at)) {
+    const toggle=['look-inside','menu'].map(id=>document.getElementById(id)).find(button=>button?.getClientRects().length);
+    toggle?.focus({preventScroll:true});
+  }
+}
+document.addEventListener('transitionend',event=>{ if (event.target.id==='inside' && event.propertyName==='visibility') followFocus(); });
 let tableSettings=[];
 const saved=()=>{
   try {
@@ -268,7 +283,10 @@ const handlers={
     if (mode==='practice') reset('practice');
   },
   // The table turns over to show its settings, or back; the page's CSS turns it.
-  inside(open) { document.documentElement.dataset.inside=open?'open':'closed'; },
+  inside(open) {
+    document.documentElement.dataset.inside=open?'open':'closed';
+    requestAnimationFrame(followFocus);
+  },
   level(name) {
     if (!LEVEL_NAMES.includes(name)) return;
     level=name; cpu=null;

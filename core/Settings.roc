@@ -113,9 +113,10 @@ Settings :: [].{
 	## Settings from a stored or received list, in the order of `fields`. A
 	## missing entry takes its default and every value is held to its range,
 	## so no list can reach the simulation out of range. The paddle's weight
-	## may also be Held (0), and a negative weight means Held too. The goal is
-	## then widened, if need be, so the puck fits between the posts, 12 mm in
-	## radius, with 10 mm to spare. And a paddle is at most three times as wide
+	## may also be Held (0), and a negative weight means Held too. A value
+	## between its slider's steps goes down to a step. The goal is then
+	## widened, if need be, to the step that lets the puck fit between the
+	## posts, 12 mm in radius, with 10 mm to spare. And a paddle is at most three times as wide
 	## as the puck: a paddle cannot come nearer a rail than its radius, nor
 	## cross the middle line, so a puck at rest against a side rail on the
 	## middle line is out of every paddle's reach once a paddle is four times
@@ -130,7 +131,8 @@ Settings :: [].{
 			$values = set($values, limit(field, list.get($index) ?? get(defaults)))
 			$index = $index + 1
 		}
-		fitted = $values.puck_mm + 34
+		# The goal's steps count by 10, from a multiple of 10 (an expect below).
+		fitted = ($values.puck_mm + 34 + 9) // 10 * 10
 		reaching = 3 * $values.puck_mm
 		{
 			..$values,
@@ -149,7 +151,7 @@ limit = |field, value|
 	} else if value > field.high {
 		field.high
 	} else {
-		value
+		value - (value - field.low) % field.step
 	}
 
 expect Settings.from_list([]) == Settings.defaults
@@ -175,7 +177,11 @@ expect Settings.fields.all(
 )
 expect Settings.from_list([0]).winning_score == 1
 expect Settings.from_list([99]).winning_score == 21
-expect Settings.from_list(Settings.to_list({ ..Settings.defaults, puck_mm: 300, goal_mm: 150 })).goal_mm == 334
+expect Settings.from_list(Settings.to_list({ ..Settings.defaults, puck_mm: 300, goal_mm: 150 })).goal_mm == 340
+expect Settings.fields.any(|field| field.key == "goal_mm" and field.step == 10 and field.low % 10 == 0)
+# A value between its slider's steps, as only a hand-edited list holds, goes
+# down to a step, so the slider shows where the table is.
+expect Settings.from_list(Settings.to_list({ ..Settings.defaults, goal_mm: 333, puck_g: 52, puck_top: 199 })) == { ..Settings.defaults, goal_mm: 330, puck_g: 50, puck_top: 195 }
 expect Settings.from_list(Settings.to_list({ ..Settings.defaults, paddle_g: 0 })).paddle_g == 0
 expect Settings.from_list(Settings.to_list({ ..Settings.defaults, paddle_g: 5 })).paddle_g == 20
 expect Settings.from_list(Settings.to_list({ ..Settings.defaults, paddle_g: -4 })).paddle_g == 0

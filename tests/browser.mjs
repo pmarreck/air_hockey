@@ -199,15 +199,19 @@ try {
   const puckSide=`(()=>{const c=document.getElementById('table'),k=c.width/430;return c.getContext('2d').getImageData(Math.round((31+.715*368/1.22)*k),Math.round(390*k),1,1).data[0];})()`;
   assert.deepEqual(await guest.evaluate("(s=>[s.value,s.disabled])(document.getElementById('setting-winning_score'))"),['7',false],'its own table again');
   assert.ok(await guest.evaluate(puckSide)>150,'the usual puck leaves that spot bare');
-  // Look inside again turns it back, and once more over.
-  for (const side of ['open','closed','open']) {
+  // Look inside again turns it back, and once more over. Focus goes into the
+  // back when it opens and, on this phone, to the Menu that Look inside hides
+  // behind when it closes, so a keyboard is never left on a hidden control.
+  for (const [side,focus] of [['open','inside-back'],['closed','menu'],['open','inside-back']]) {
     await guest.evaluate("document.getElementById('look-inside').click()");
-    await guest.wait(`document.documentElement.dataset.inside==='${side}'`,'Look inside turns the table '+side);
+    await guest.wait(`document.documentElement.dataset.inside==='${side}' && document.activeElement?.id==='${focus}'`,`Look inside turns the table ${side}, focus on ${focus}`);
   }
+  // Each slider marks its default; the paddle's weight marks Held, its top.
+  assert.deepEqual(await guest.evaluate("['puck_mm','paddle_g'].map(key=>[document.querySelector(`#setting-${key}-usual option`).value,document.getElementById('setting-'+key).max])"),[['111','300'],['2010','2010']],'each default marked on its slider');
   await guest.evaluate(slide('puck_mm',250));
   await guest.wait(`${reads('puck_mm')}==='250 mm'`,'a bigger puck');
-  await guest.evaluate("document.getElementById('inside-back').click()");
-  await guest.wait("document.documentElement.dataset.inside==='closed'",'and back');
+  await guest.evaluate("document.getElementById('inside-back').focus();document.getElementById('inside-back').click()");
+  await guest.wait("document.documentElement.dataset.inside==='closed' && document.activeElement?.id==='menu'",'and back, focus on the Menu');
   await settled();
   assert.ok(await guest.evaluate(puckSide)<110,'the bigger puck is drawn bigger');
   // Kept on the device, and Reset to defaults restores the usual puck.

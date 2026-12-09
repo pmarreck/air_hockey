@@ -23,6 +23,29 @@ function generator(seed) {
   };
 }
 
+// The page carries a state's world by WORLD_FIELDS, in the order core/main.roc
+// keeps it in the exchange buffer. Both are written by hand, so this holds
+// them to Physics.World: a field added, dropped or moved in one place and not
+// the others fails here.
+const camel = name => ({r: 'puck', mr: 'mallet'})[name] ?? name.replace(/_(.)/g, (_, c) => c.toUpperCase());
+function worldOrders(physics, main) {
+  const body = (text, start) => text.slice(text.indexOf(start)).split('\n}')[0];
+  const world = [...physics.match(/World : \{([^}]*)\}/)[1].matchAll(/(\w+) :/g)].map(m => camel(m[1]));
+  const reads = [...body(main, 'read_world! = ').matchAll(/(\w+): \w+!\((?:world_base \+ )?(\d+)\)/g)];
+  const read = reads.every((m, i) => Number(m[2]) === i) ? reads.map(m => camel(m[1])) : 'out of slot order';
+  const write = [...body(main, 'write_world! = ').match(/values = \[([^\]]*)\]/)[1].matchAll(/w\.(\w+)/g)].map(m => camel(m[1]));
+  return {world, read, write};
+}
+
+test('the page reads and writes the world in the order the core keeps it', async () => {
+  const source = name => readFile(new URL(`../core/${name}`, import.meta.url), 'utf8');
+  const [physics, main, {WORLD_FIELDS}] = await Promise.all([source('Physics.roc'), source('main.roc'), load('core-wasm.mjs')]);
+  const fields = [...WORLD_FIELDS];
+  assert.deepEqual(worldOrders(physics, main), {world: fields, read: fields, write: fields});
+  const moved = main.replace('w.glide, w.air_drag', 'w.air_drag, w.glide');
+  assert.notDeepEqual(worldOrders(physics, moved).write, fields, 'a control: a moved field fails');
+});
+
 // The settings' defaults convert to exactly the numbers the physics used as
 // constants before it had settings, so default play is unchanged.
 test('a new match\'s world is today\'s constants, bit for bit', () => {

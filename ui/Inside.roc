@@ -49,6 +49,18 @@ Inside :: [].{
 			Host(values) => values
 		}
 
+	## The line above the sliders: whose table it is, or, for a host who can
+	## change it, that a change waits for their next game.
+	note : State.Model -> Str
+	note = |model|
+		if model.table != Own {
+			"The host set up this table."
+		} else if model.mode == Hosting and Play.can_edit(model) {
+			"Changes apply to your next game."
+		} else {
+			""
+		}
+
 	## How a field's value reads: in its unit, with as many decimals as its
 	## scale has zeros, Held for a held paddle, and the slope's direction.
 	reading : Settings.Field, I64 -> Str
@@ -76,14 +88,15 @@ Inside :: [].{
 			get = field.get
 			now = get(values)
 			top = if (held_at_top(field)) field.high + field.step else field.high
-			at = if (held_at_top(field) and now == Settings.held) top else now
+			place = |number| if (held_at_top(field) and number == Settings.held) top else number
+			at = place(now)
 			name = "setting-${field.key}"
 			div(
 				[class("setting")],
 				[
 					label([for_(name)], [span([], [text(field.label)]), element("output", [for_(name)], [text(reading(field, now))])]),
 					input([id(name), type("range"), min(field.low.to_str()), max(top.to_str()), step(field.step.to_str()), value(at.to_str()), attribute("list", "${name}-usual"), disabled(!editable), on_input(|entry| changed(index, entry))]),
-					element("datalist", [id("${name}-usual")], [element("option", [value((usual.get(index) ?? field.low).to_str())], [])]),
+					element("datalist", [id("${name}-usual")], [element("option", [value(place(usual.get(index) ?? field.low).to_str())], [])]),
 				],
 			)
 		}
@@ -98,14 +111,8 @@ Inside :: [].{
 			$rows = $rows.append(slider($index, field))
 			$index = $index + 1
 		}
-		note =
-			if model.table != Own {
-				[p([class("inside-note")], [text("The host set up this table.")])]
-			} else if model.over and model.mode == Hosting {
-				[p([class("inside-note")], [text("Changes apply to your next game.")])]
-			} else {
-				[]
-			}
+		line = note(model)
+		noted = if (line == "") [] else [p([class("inside-note")], [text(line)])]
 		section(
 			[id("inside"), class("inside"), aria("label", "Under the table"), aria("hidden", if (model.inside) "false" else "true")].concat(if (model.inside) [] else [attribute("inert", "")]),
 			[
@@ -117,7 +124,7 @@ Inside :: [].{
 						button([id("inside-reset"), type("button"), disabled(!editable), on_click(on.reset)], [text("Reset to defaults")]),
 					],
 				),
-			].concat(note).concat($rows),
+			].concat(noted).concat($rows),
 		)
 	}
 }
@@ -194,10 +201,10 @@ expect {
 
 expect {
 	# A value that is not a number changes nothing, and the settings' own rules
-	# hold: a 300 mm puck widens a 150 mm goal.
+	# hold: a 300 mm puck widens a 150 mm goal, to the goal slider's next step.
 	(same, none) = Inside.change(opened, 0, "abc")
 	(big, _) = Inside.change(Inside.change(opened, 3, "150").0, 1, "300")
-	same == opened and none.len() == 0 and big.settings.goal_mm == 334
+	same == opened and none.len() == 0 and big.settings.goal_mm == 340
 }
 
 expect {
@@ -244,4 +251,13 @@ expect {
 	# does, even if the last match ended with it off.
 	changed = Inside.change({ ..over, air: Bool.False, air_flipped: Bool.True }, 0, "3").0
 	changed.air and !changed.air_flipped
+}
+
+expect {
+	# A host whose friend left mid-match, or whose game is over, changes the
+	# table for their next game, and is told so; a guest sees whose it is.
+	hosting = { ..playing, mode: Hosting, connected: Bool.True }
+	left = { ..hosting, connected: Bool.False }
+	guest = { ..playing, mode: Guest, connected: Bool.False, table: Host(Settings.defaults) }
+	Inside.note(hosting) == "" and Inside.note(left) == "Changes apply to your next game." and Inside.note({ ..hosting, over: Bool.True }) == "Changes apply to your next game." and Inside.note(guest) == "The host set up this table." and Inside.note(opened) == ""
 }

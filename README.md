@@ -163,8 +163,9 @@ restitution, grip, friction, speeds, the winning score) with one correctly
 rounded division each, which lands on the same double as the decimal it
 spells, so the defaults give exactly the constants the physics had before, and
 the world rides in every state, so a repair snapshot carries it too. The
-checksum leaves it out. Settings hold each other to what plays: the goal
-widens to let the puck through, and a paddle is at most three times as wide as
+checksum leaves it out. Every setting sits on its slider's steps. Settings
+hold each other to what plays: the goal widens, to its slider's next step, to
+let the puck through, and a paddle is at most three times as wide as
 the puck, or a puck at rest against a side rail on the middle line would be out
 of every paddle's reach. A won match stands still while its clock runs on, so
 a lockstep session goes on confirming ticks after the last goal. Recorded

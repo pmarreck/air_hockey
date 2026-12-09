@@ -268,6 +268,18 @@ test('a desync detected by the guest is repaired with the host snapshot over the
   assert.equal(m.links.guest.pump().desync, false);
 });
 
+test('a repair snapshot on another table than the match started with ends the match', () => {
+  const m = match();
+  m.run(2000);
+  const snap = JSON.parse(JSON.stringify(m.sessions.host.snapshot()));
+  assert.equal(m.links.guest.receiveControl({type: 'snapshot', snapshot: snap}), true, 'the same table repairs');
+  for (const [key, value] of [['puck', 0], ['wonAt', 1], ['mallet', .0505]]) {
+    const other = {...snap, state: {...snap.state, world: {...snap.state.world, [key]: value}}};
+    assert.equal(m.links.guest.receiveControl({type: 'snapshot', snapshot: other}), false, key);
+  }
+  assert.equal(m.links.guest.pump().state.world.puck, snap.state.world.puck, 'the guest keeps its table');
+});
+
 test('a peer that stops pumping pauses the match instead of falling behind', () => {
   const m = match();
   m.run(2000);

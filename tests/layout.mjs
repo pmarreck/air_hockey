@@ -124,6 +124,11 @@ try {
   assert.equal(await desk.evaluate("localStorage.getItem('air-hockey-level')"),'easy');
   await desk.navigate(url);
   await desk.wait(`document.documentElement?.dataset.ready && ${pressed}.join()==='Easy'`,'easy kept after a reload');
+  // On a wide screen, closing the back returns focus to Look inside itself.
+  await desk.evaluate("document.getElementById('look-inside').click()");
+  await desk.wait("document.activeElement?.id==='inside-back'",'focus in the back');
+  await desk.evaluate("document.getElementById('inside-back').click()");
+  await desk.wait("document.documentElement.dataset.inside==='closed' && document.activeElement?.id==='look-inside'",'focus back on Look inside');
   await desk.evaluate("document.getElementById('host').click()");
   await desk.wait("document.querySelector('.levels').hidden",'no level while hosting');
 
