@@ -20,6 +20,9 @@ Controls :: [].{
 
 		## Whether the puck is in play, the only time the air can change.
 		in_play : Bool,
+
+		## Whether no game is under way, the only time Look inside opens.
+		between : Bool,
 		air : Bool,
 		level : Opponent.Level,
 		sound : Bool,
@@ -42,6 +45,7 @@ Controls :: [].{
 		join : msg,
 		install : msg,
 		help : msg,
+		inside : msg,
 		check : msg,
 		reload : msg,
 	}
@@ -71,13 +75,15 @@ Controls :: [].{
 						# Either player can turn the table's air off, or back on, while the puck
 						# is in play. A flip while paused would only land later, by surprise.
 						button([id("air"), type("button"), role("switch"), aria("checked", if (shown.air) "true" else "false"), hidden(!shown.playing), disabled(!shown.in_play), on_click(on.air)], [span([class("switch"), aria("hidden", "true")], []), text("Air")]),
-						button([id("help"), type("button"), aria("haspopup", "dialog"), on_click(on.help)], [text("Help")]),
 						button([id("practice"), type("button"), disabled(shown.idle), on_click(on.practice)], [text("Practice")]),
+						# The table turns over to show its settings, between games only.
+						button([id("look-inside"), type("button"), disabled(shown.idle or !shown.between), on_click(on.inside)], [text("Look inside")]),
 						div([class("levels"), role("group"), aria("label", "“HI” level"), hidden(!shown.practice)], [span([class("levels-title")], [text("“HI” level")])].concat(levels)),
 						button([id("sound"), type("button"), role("switch"), aria("checked", if (shown.sound) "true" else "false"), on_click(on.sound)], [span([class("switch"), aria("hidden", "true")], []), text("Sound")]),
 						button([id("swap"), type("button"), pressed(shown.swapped), on_click(on.swap)], [text("Swap sides")]),
 						button([id("host"), type("button"), disabled(shown.idle), on_click(on.host)], [text("Host")]),
 						button([id("join"), type("button"), disabled(shown.idle), on_click(on.join)], [text("Join")]),
+						button([id("help"), type("button"), aria("haspopup", "dialog"), on_click(on.help)], [text("Help")]),
 						button([id("install"), type("button"), hidden(!shown.install), on_click(on.install)], [text("Install")]),
 						Updates.control(shown.update, { check: on.check, reload: on.reload }),
 						span([id("build")], [text(if (shown.build == "") "" else "Build ${shown.build}")]),

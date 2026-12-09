@@ -86,6 +86,21 @@ Settings :: [].{
 		{ key: "slope", group: "Speeds", label: "Slope toward blue", unit: "m/s²", scale: 10, low: -30, high: 30, step: 1, get: |v| v.slope, set: |v, n| { ..v, slope: n } },
 	]
 
+	## Settings written as whole numbers separated by commas, in the order of
+	## `fields`, as the page keeps them. An entry that is not a number takes
+	## its field's default, in its place.
+	parse : Str -> Values
+	parse = |text| {
+		usual = to_list(defaults)
+		var $list = []
+		var $index = 0
+		for entry in text.split_on(",") {
+			$list = $list.append(I64.from_str(entry) ?? (usual.get($index) ?? 0))
+			$index = $index + 1
+		}
+		from_list($list)
+	}
+
 	to_list : Values -> List(I64)
 	to_list = |values|
 		fields.map(
@@ -166,3 +181,5 @@ expect Settings.from_list(Settings.to_list({ ..Settings.defaults, paddle_g: 5 })
 expect Settings.from_list(Settings.to_list({ ..Settings.defaults, paddle_g: -4 })).paddle_g == 0
 expect Settings.from_list(Settings.to_list({ ..Settings.defaults, puck_mm: 40, paddle_mm: 400 })).paddle_mm == 120
 expect Settings.from_list(Settings.to_list({ ..Settings.defaults, puck_mm: 300, paddle_mm: 400 })).paddle_mm == 400
+expect Settings.parse("3,abc,250") == { ..Settings.defaults, winning_score: 3, paddle_mm: 250 }
+expect Settings.parse("") == Settings.defaults

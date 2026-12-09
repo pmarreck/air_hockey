@@ -23,6 +23,8 @@ import Opponent
 import Controls
 import Scoreboard
 import Help
+import Inside
+import Settings
 import Updates
 import State
 import Play
@@ -34,66 +36,23 @@ Model : State.Model
 Msg : State.Msg
 
 helps : Str
-helps = "Drag on your half to move your paddle; lift your finger to lift it over the puck."
+helps = State.helps
 
-## The game opens with practice waiting at its first tick, until a tap on
-## the table starts it. The practice opponent is “HI”, and not an AI.
 waiting_to_play : Str
-waiting_to_play = "Tap the table to play “HI” (Heuristic Intelligence), or Host or Join to play a friend."
+waiting_to_play = State.waiting_to_play
 
-## Flags are five lines: "1" when running as an installed app, the page's
-## origin, its URL, which may carry an invite or a reply, the build's
-## revision, and the practice opponent's level as saved on this device.
+## The game opens as State.initial describes, from the flags.
 init : Str -> (Model, List(Effect(Msg)))
-init = |flags| {
-	lines = flags.split_on("\n")
-	standalone = lines.first() == Ok("1")
-	link = lines.get(2) ?? ""
-	(
-		{
-			mode: Practice,
-			red: 0,
-			blue: 0,
-			status: "Loading the table…",
-			route: "",
-			lobby: Lobby.closed,
-			invite: "",
-			qr: "",
-			pasted: "",
-			scanning: Bool.False,
-			standalone,
-			opened_offer: Invite.offer(link) ?? "",
-			opened_reply: Invite.reply(link) ?? "",
-			opened_link: link,
-			loaded: Bool.False,
-			failed: Bool.False,
-			can_prompt: Bool.False,
-			install_button: !standalone,
-			connected: Bool.False,
-			menu_open: Bool.False,
-			build: lines.get(3) ?? "",
-			level: Opponent.saved(lines.get(4) ?? ""),
-			sound: (lines.get(5) ?? "1") != "0",
-			swapped: (lines.get(6) ?? "0") == "1",
-			paused: Bool.True,
-			resume_status: helps,
-			over: Bool.False,
-			note: Bool.False,
-			help: Bool.False,
-			air: Bool.True,
-			air_flipped: Bool.False,
-			update: Idle,
-		},
-		[],
-	)
-}
+init = |flags| (State.initial(flags), [])
 
-## Every message goes through `change`. The page's lobby dialog then follows
-## the lobby's `open`, from here alone (see Commands.lobby).
+## Every message goes through `change`. The back of the table then closes
+## if a game is under way, and the page's lobby dialog and flipped table follow
+## the model, from here alone (see Commands.lobby and Commands.inside).
 update : Model, Msg -> (Model, List(Effect(Msg)))
 update = |model, msg| {
-	(next, effects) = change(model, msg)
-	(next, effects.concat(Commands.lobby(model.lobby, next.lobby)))
+	(changed, effects) = change(model, msg)
+	next = Inside.follow(changed)
+	(next, effects.concat(Commands.lobby(model.lobby, next.lobby)).concat(Commands.inside(model.inside, next.inside)))
 }
 
 change : Model, Msg -> (Model, List(Effect(Msg)))
@@ -109,6 +68,9 @@ change = |model, msg|
 		NoteToggled(open) => (Play.note(model, open), [])
 		AirClicked => Play.flip_air(model)
 		HelpToggled(open) => Play.help(menu_closed(model), open)
+		InsideToggled(open) => Inside.toggle(menu_closed(model), open)
+		SettingChanged(index, entry) => Inside.change(model, index, entry)
+		SettingsReset => Inside.reset(model)
 		PauseClicked => Play.pause(menu_closed(model))
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [])
@@ -184,6 +146,7 @@ apply = |model, event|
 
 		Paused(on) => (Play.pausing(model, on, "The other player paused the match."), [])
 		Air(on) => (Play.aired(model, on), [])
+		Hosted(list) => ({ ..model, table: Host(Settings.from_list(list)) }, [])
 		Replied(url, qr) =>
 			if model.mode == Guest and !model.connected {
 				({ ..model, invite: url, qr, lobby: Lobby.reply_ready, status: "Waiting for the host to take your reply…" }, [])
@@ -246,10 +209,11 @@ copied = |reply|
 
 ## A new mode starts from a fresh match.
 reset : Model, Mode -> Model
-reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False, over: Bool.False, note: Bool.False, air: Bool.True, air_flipped: Bool.False }
+reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False, over: Bool.False, note: Bool.False, air: Bool.True, air_flipped: Bool.False, table: Own }
 
+## A practice match waits for the tap, as the game opens.
 practice : Model -> (Model, List(Effect(Msg)))
-practice = |model| ({ ..reset(model, Practice), status: helps, lobby: { ..model.lobby, open: Bool.False } }, [Commands.play(Practice, "")])
+practice = |model| ({ ..reset(model, Practice), status: waiting_to_play, paused: Bool.True, fresh: Bool.True, lobby: { ..model.lobby, open: Bool.False } }, [Commands.play(Practice, "")])
 
 ## Host, or join the invite `code` as the guest.
 start : Model, Mode, Str -> (Model, List(Effect(Msg)))
@@ -333,6 +297,7 @@ view = |model| {
 					playing: if (model.mode == Practice) !idle else model.connected,
 					paused: model.paused,
 					in_play: Play.in_play(model),
+					between: Play.between_games(model),
 					air: model.air,
 					level: model.level,
 					sound: model.sound,
@@ -353,6 +318,7 @@ view = |model| {
 					join: JoinClicked,
 					install: InstallClicked,
 					help: HelpToggled(Bool.True),
+					inside: InsideToggled(Bool.True),
 					check: UpdateClicked,
 					reload: ReloadClicked,
 				},
@@ -360,6 +326,7 @@ view = |model| {
 			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, guest: model.mode == Guest, opens: !Play.in_play(model) }, NoteToggled(Bool.True)),
 			Scoreboard.note(model.note, NoteToggled(Bool.False)),
 			Help.view(model.help, HelpToggled(Bool.False)),
+			Inside.view(model, { close: InsideToggled(Bool.False), reset: SettingsReset, changed: |index, entry| SettingChanged(index, entry) }),
 			footer([], [span([class("indicator"), aria("hidden", "true")], []), span(status_attributes, [text(model.status)])]),
 			lobby_view(model),
 		],
@@ -606,4 +573,25 @@ expect {
 	mine = update(flipped, event(Wire.writer({}).u8(18).bool(Bool.False).done())).0
 	theirs = update(model, event(Wire.writer({}).u8(18).bool(Bool.False).done())).0
 	effect_ids(effects) == ["air/air"] and !mine.air and mine.status == model.status and !theirs.air and theirs.status == "The other player turned the air off!"
+}
+
+expect {
+	# Play starting closes the back of the table, which the page follows.
+	inside = update(update(fresh("0\no\nu"), event(ready)).0, InsideToggled(Bool.True)).0
+	(playing, effects) = update(inside, event(played))
+	inside.inside and !playing.inside and effect_ids(effects) == ["air/inside"] and first_args(effects) == Wire.writer({}).bool(Bool.False).done()
+}
+
+expect {
+	# Practice sets up a fresh match that waits for the tap, as the game opens,
+	# and the settings saved on this device come in the flags' eighth line.
+	playing = update(update(fresh("0\no\nu\nr\nhard\n1\n0\n3,abc,250"), event(ready)).0, event(played)).0
+	practiced = update(playing, PracticeClicked).0
+	practiced.fresh and practiced.paused and practiced.status == waiting_to_play and practiced.settings.paddle_mm == 250
+}
+
+expect {
+	# The host's settings reach a guest's interface as an event.
+	model = update(fresh("0\no\nu"), event(Wire.writer({}).u8(19).u8(2).i64(3).i64(250).done())).0
+	model.table == Host({ ..Settings.defaults, winning_score: 3, puck_mm: 250 })
 }

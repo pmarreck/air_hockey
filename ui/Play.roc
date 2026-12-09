@@ -12,12 +12,23 @@ Play :: [].{
 	in_play : State.Model -> Bool
 	in_play = |model| !model.paused and !model.over and (if (model.mode == Practice) model.loaded and !model.failed else model.connected)
 
+	## Whether no game is under way, the only time the table's settings can
+	## change: in practice before the tap starts the match, or once it is
+	## over; with a friend, once the match is over or before one connects.
+	between_games : State.Model -> Bool
+	between_games = |model| model.over or (if (model.mode == Practice) model.fresh else !model.connected)
+
+	## Whether this player may change the settings now: between games, unless
+	## they are a connected guest, who plays the host's.
+	can_edit : State.Model -> Bool
+	can_edit = |model| between_games(model) and !(model.mode == Guest and model.connected)
+
 	## Pause or resume, showing `message` while paused and the status from
 	## before the pause once it resumes.
 	pausing : State.Model, Bool, Str -> State.Model
 	pausing = |model, on, message| {
 		before = if (model.paused) model.resume_status else model.status
-		if (on) { ..model, paused: on, resume_status: before, status: message } else { ..model, paused: on, status: before, note: Bool.False }
+		if (on) { ..model, paused: on, resume_status: before, status: message } else { ..model, paused: on, status: before, note: Bool.False, fresh: Bool.False }
 	}
 
 	## This player pauses the match, or plays on.

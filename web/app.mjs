@@ -80,7 +80,8 @@ const scored=()=>ui?.score(state.score,finished(state));
 
 function reset(role) {
   pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
-  pointer=steering(); state=physics.newMatch(saved()); debt=0; cpu=null; paused=false; airSwitch=0; airOn=true; airLevel=1;
+  // A practice match waits for a tap on the table, as the game opens.
+  pointer=steering(); state=physics.newMatch(saved()); debt=0; cpu=null; paused=role==='practice'; airSwitch=0; airOn=true; airLevel=1;
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
 }
@@ -124,7 +125,7 @@ function configureChannels({control,inputs},role) {
   link=lockstepLink({role,core:createCore(core,coreMath),now:()=>performance.now(),sendControl,sendInput,onState,
     settings:role==='host'?saved():[],
     onPaused:on=>{paused=on;ui.paused(on);},
-    onStarted:()=>{ready=true;connected();}});
+    onStarted:({settings})=>{ready=true; if (role==='guest') ui.matchSettings(settings); connected();}});
   const ownLink=link;
   control.addEventListener('message',event=>{
     if (link!==ownLink) return;
@@ -257,6 +258,14 @@ const handlers={
     audio.set(on);
     try { localStorage.setItem(SOUND_KEY,on?'on':'off'); } catch {}
   },
+  // This device's new table settings: kept, and in practice a fresh match
+  // with them, waiting for the tap. A match with a friend uses them next time.
+  settings(list) {
+    try { localStorage.setItem(SETTINGS_KEY,JSON.stringify(list)); } catch {}
+    if (mode==='practice') reset('practice');
+  },
+  // The table turns over to show its settings, or back; the page's CSS turns it.
+  inside(open) { document.documentElement.dataset.inside=open?'open':'closed'; },
   level(name) {
     if (!LEVEL_NAMES.includes(name)) return;
     level=name; cpu=null;
@@ -379,7 +388,8 @@ function frame(now) {
 try {
   ui=await mountInterface({wasm:await fetchVerified('ui.wasm',build.ui),root:$('ui'),
     flags:[standalone?'1':'0',location.origin,location.href,build.revision,level,
-      (()=>{ try { return localStorage.getItem(SOUND_KEY)==='off'?'0':'1'; } catch { return '1'; } })(),swapped?'1':'0'].join('\n'),handlers});
+      (()=>{ try { return localStorage.getItem(SOUND_KEY)==='off'?'0':'1'; } catch { return '1'; } })(),swapped?'1':'0',
+      saved().join(',')].join('\n'),handlers});
   if (installEvent) ui.installOffer(true);
   // A pairing code in the address is read once, by the interface above: an
   // invite is used up by joining, and a reply goes on to the page hosting in

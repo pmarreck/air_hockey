@@ -2,10 +2,72 @@
 ## these for Joy and updates them; they live here so that other modules can
 ## take them too.
 import Events
+import Invite
 import Lobby
 import Opponent
+import Settings
 
 State :: [].{
+
+	## The status line while a match is in play.
+	helps : Str
+	helps = "Drag on your half to move your paddle; lift your finger to lift it over the puck."
+
+	## A practice match waits at its first tick until a tap on the table
+	## starts it. The practice opponent is “HI”, and not an AI.
+	waiting_to_play : Str
+	waiting_to_play = "Tap the table to play “HI” (Heuristic Intelligence), or Host or Join to play a friend."
+
+	## The interface as the game opens. Flags are lines: "1" when running as
+	## an installed app, the page's origin, its URL, which may carry an invite
+	## or a reply, the build's revision, the practice opponent's level, "0"
+	## when sound is off, "1" when the sides are swapped, and the table's
+	## settings, as saved on this device.
+	initial : Str -> Model
+	initial = |flags| {
+		lines = flags.split_on("\n")
+		standalone = lines.first() == Ok("1")
+		link = lines.get(2) ?? ""
+		{
+			mode: Practice,
+			red: 0,
+			blue: 0,
+			status: "Loading the table…",
+			route: "",
+			lobby: Lobby.closed,
+			invite: "",
+			qr: "",
+			pasted: "",
+			scanning: Bool.False,
+			standalone,
+			opened_offer: Invite.offer(link) ?? "",
+			opened_reply: Invite.reply(link) ?? "",
+			opened_link: link,
+			loaded: Bool.False,
+			failed: Bool.False,
+			can_prompt: Bool.False,
+			install_button: !standalone,
+			connected: Bool.False,
+			menu_open: Bool.False,
+			build: lines.get(3) ?? "",
+			level: Opponent.saved(lines.get(4) ?? ""),
+			sound: (lines.get(5) ?? "1") != "0",
+			swapped: (lines.get(6) ?? "0") == "1",
+			paused: Bool.True,
+			resume_status: helps,
+			over: Bool.False,
+			note: Bool.False,
+			help: Bool.False,
+			air: Bool.True,
+			air_flipped: Bool.False,
+			update: Idle,
+			settings: Settings.parse(lines.get(7) ?? ""),
+			table: Own,
+			inside: Bool.False,
+			fresh: Bool.True,
+		}
+	}
+
 	Mode : [Practice, Hosting, Guest]
 
 	Model : {
@@ -67,6 +129,19 @@ State :: [].{
 		## the switch, so a change is theirs rather than the other player's.
 		air : Bool,
 		air_flipped : Bool,
+
+		## This device's own table settings, kept on it.
+		settings : Settings.Values,
+
+		## Whose settings the table on screen has: this device's own, or, for
+		## a connected guest, the host's.
+		table : [Own, Host(Settings.Values)],
+
+		## Whether the table is flipped over to show its settings.
+		inside : Bool,
+
+		## Whether a practice match is at its first tick, waiting for the tap.
+		fresh : Bool,
 	}
 
 	Msg : [
@@ -78,6 +153,12 @@ State :: [].{
 		PauseClicked,
 		NoteToggled(Bool),
 		HelpToggled(Bool),
+		InsideToggled(Bool),
+
+		## A settings slider moved: the field's place in Settings.fields and
+		## the slider's value.
+		SettingChanged(U64, Str),
+		SettingsReset,
 		AirClicked,
 		ReloadClicked,
 		PracticeClicked,

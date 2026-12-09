@@ -34,6 +34,10 @@ Events :: [].{
 		## The table's air went on (True) or off (False), from either
 		## player's switch.
 		Air(Bool),
+
+		## The host's table settings, which this guest plays, in the order of
+		## Settings.fields.
+		Hosted(List(I64)),
 	]
 
 	## Where a check for a newer build stands. `Ready` means a new build has
@@ -86,6 +90,17 @@ Events :: [].{
 			16 => one_str(rest).map_ok(|text| Scanned(text))
 			17 => one_bool(rest).map_ok(|on| Paused(on))
 			18 => one_bool(rest).map_ok(|on| Air(on))
+			19 => {
+				(count, after_count) = wire(rest.u8())?
+				var $reader = after_count
+				var $list = []
+				for _ in 0..<count.to_u64() {
+					(number, next) = wire($reader.i64())?
+					$list = $list.append(number)
+					$reader = next
+				}
+				Ok(Hosted($list))
+			}
 			_ => Err(UnknownEvent)
 		}
 	}

@@ -4,6 +4,7 @@
 import pf.Effect
 import pf.Wire
 import Lobby
+import Settings
 import State
 
 Commands :: [].{
@@ -44,4 +45,18 @@ Commands :: [].{
 	## message can change `open` and leave the dialog as it was.
 	lobby : Lobby.State, Lobby.State -> List(Effect.Effect(msg))
 	lobby = |before, after| if (before.open == after.open) [] else [Effect.send("air/lobby", Wire.writer({}).bool(after.open).done())]
+
+	## The table flips over to show its settings, or back. The page's CSS
+	## follows `inside`, so like the lobby it follows from here alone, after
+	## every update.
+	inside : Bool, Bool -> List(Effect.Effect(msg))
+	inside = |before, after| if (before == after) [] else [Effect.send("air/inside", Wire.writer({}).bool(after).done())]
+
+	## This device's settings changed: the page keeps them, as whole numbers
+	## in the order of Settings.fields, and plays the next match with them.
+	settings : Settings.Values -> Effect.Effect(msg)
+	settings = |values| {
+		list = Settings.to_list(values)
+		Effect.send("air/settings", list.fold(Wire.writer({}).u8(list.len().to_u8_wrap()), |w, n| w.i64(n)).done())
+	}
 }

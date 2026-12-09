@@ -17,7 +17,8 @@ Help :: [].{
 					[class("note-card help"), role("dialog"), aria("modal", "true"), aria("labelledby", "help-title")],
 					[
 						element("h2", [id("help-title")], [text("How to play")]),
-						p([], [text("Drag anywhere on your half of the table to move your paddle. Lift your finger and the paddle lifts too, so you can hop it over the puck; set it down partly on a stuck puck to drag it out. First to seven wins. Pause stops the table, and in a match with a friend either of you can pause or play on.")]),
+						p([], [text("Drag anywhere on your half of the table to move your paddle. Lift your finger and the paddle lifts too, so you can hop it over the puck; set it down partly on a stuck puck to drag it out. First to seven wins, unless you change that. Pause stops the table, and in a match with a friend either of you can pause or play on.")]),
+						p([], [text("Look inside turns the table over, between games, to show its settings: the score that wins, the sizes of the puck, paddles and goals, how heavy, bouncy and grippy things are, the friction and the speeds, and even a slope. In a match with a friend the host sets them up.")]),
 						p([], [text("The Air switch turns off the table's air, and the puck drags to a stop. Either player can flip it whenever the puck is in play, and the air stays off until one of you flips it back.")]),
 						heading("Playing a friend"),
 						element(

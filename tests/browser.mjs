@@ -61,7 +61,7 @@ try {
   await host.evaluate("document.getElementById('host').click()");
   await host.wait("document.getElementById('lobby')?.open && document.getElementById('mode').textContent==='Hosting'",'hosting lobby');
   await host.evaluate("document.querySelector('#lobby .close').click()");
-  await host.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice' && document.getElementById('status').textContent.startsWith('Drag')",'closed lobby returns to practice');
+  await host.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice' && document.getElementById('status').textContent.startsWith('Tap the table')",'closed lobby returns to practice, waiting for a tap');
   await host.evaluate("document.getElementById('host').click()");
   const offered=await until(()=>host.evaluate(`({
     image: document.getElementById('qr').naturalWidth, src: document.getElementById('qr').getAttribute('src'),

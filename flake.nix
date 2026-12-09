@@ -124,6 +124,8 @@
         buildPhase = ''
           runHook preBuild
           export HOME="$TMPDIR/home" XDG_CACHE_HOME="$TMPDIR/cache"
+          # The table's settings are one file the core and the interface share.
+          install -m644 ${./core/Settings.roc} Settings.roc
           roc fmt --check ./*.roc
           mkdir -p "$HOME" joy html
           tar --zstd -xf ${joy} -C joy

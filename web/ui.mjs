@@ -15,8 +15,10 @@ export const UPDATE = ['checking', 'latest', 'ready', 'failed', 'unavailable'];
 // checkForUpdate(), reload(), level(name) (one of LEVEL_NAMES), accept(code)
 // for the host taking a reply, scan(on) to start or stop the camera,
 // sound(on) to turn the table's sound on or off, swap(on) to trade the
-// sides of the table and the controls, pause(on) to pause or resume, and
-// air() to flip this player's air switch.
+// sides of the table and the controls, pause(on) to pause or resume, air()
+// to flip this player's air switch, settings(list) for this device's new
+// table settings (whole numbers in the order of core/Settings.roc), and
+// inside(open) to turn the table over to its settings or back.
 export async function mountInterface({wasm, root, flags, handlers}) {
   let emit = null;
   const waiting = [];
@@ -38,6 +40,12 @@ export async function mountInterface({wasm, root, flags, handlers}) {
   defineEffect('air/swap', args => handlers.swap(args.bool()));
   defineEffect('air/pause', args => handlers.pause(args.bool()));
   defineEffect('air/air', () => handlers.air());
+  defineEffect('air/settings', args => {
+    const count = args.u8(), list = [];
+    for (let i = 0; i < count; i++) list.push(args.i64());
+    handlers.settings(list);
+  });
+  defineEffect('air/inside', args => handlers.inside(args.bool()));
   await mount({wasm, root, flags});
 
   // Events sent before the subscription starts wait for it.
@@ -66,5 +74,7 @@ export async function mountInterface({wasm, root, flags, handlers}) {
     scanned: text => send(16, w => w.str(text)),
     paused: on => send(17, w => w.bool(on)),
     air: on => send(18, w => w.bool(on)),
+    // The host's table settings, which this guest plays.
+    matchSettings: list => send(19, w => list.reduce((writer, n) => writer.i64(n), w.u8(list.length))),
   });
 }
