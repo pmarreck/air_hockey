@@ -156,7 +156,8 @@ read_settings! = |slot, count| {
 Session : Lockstep.Session
 
 # Session buffer layouts, shared with web/core-wasm.mjs.
-#   start: 0 side, 1 delay, 2 freeze, 3 window.
+#   start: 0 side, 1 delay, 2 freeze, 3 window, 4 settings count, then the
+#     settings in the order of Settings.fields.
 #   1 schedule: in 0 timeline tick, 1 x, 2 y (tenths of a millimeter), 3 flags.
 #   2 receive: in a packet; out 0 desync.
 #   3 frame: in 0 timeline tick; out 0..16 state, 17 status, 18 confirmed tick, 19 desync.
@@ -169,7 +170,10 @@ Session : Lockstep.Session
 # the guest's.
 
 session_new! : () => Session
-session_new! = || Lockstep.new(Physics.new_match!(Settings.defaults), read_count!(0), read_count!(1), read_count!(2), read_count!(3))
+session_new! = || {
+	start = Physics.new_match!(Settings.from_list(read_settings!(5, read_count!(4))))
+	Lockstep.new(start, read_count!(0), read_count!(1), read_count!(2), read_count!(3))
+}
 
 session_event! : Session, U64 => Session
 session_event! = |session, kind|

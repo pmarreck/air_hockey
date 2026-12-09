@@ -3,7 +3,7 @@
 // reliable ordered channel. The clock and both channels are injected, so the
 // same code runs in the browser and in tests. See
 // docs/plan_context/lockstep.md.
-import {quantize} from './core-wasm.mjs';
+import {quantize, WORLD_FIELDS} from './core-wasm.mjs';
 import {build} from './build-info.mjs';
 import {dialect} from './protocol.mjs';
 
@@ -67,7 +67,12 @@ export function decodePacket(buffer) {
   return {ack: v[0], first: v[1], inputs, check: [v[3], v[4]], tick: v[5], sent: v[6], echo: v[7], held: v[8]};
 }
 
+// The table's settings the host sends: whole numbers, at most 64 of them. The
+// core holds each to its range.
+const validSettings = s => Array.isArray(s) && s.length <= 64 && s.every(n => Number.isInteger(n) && Math.abs(n) <= 1e6);
+
 const validSnapshot = s => s && Array.isArray(s.state?.puck) && s.state.puck.length === 5 &&
+  typeof s.state.world === 'object' && s.state.world !== null && WORLD_FIELDS.every(key => Number.isFinite(s.state.world[key])) &&
   Array.isArray(s.state.score) && s.state.score.length === 2 && Array.isArray(s.state.mallets) &&
   [s.state.tick, ...s.state.score].every(n => whole(n, 2 ** 40)) &&
   s.state.mallets.length === 2 && s.state.mallets.every(m => Array.isArray(m) && m.length === 4 &&
@@ -80,10 +85,12 @@ const validSnapshot = s => s && Array.isArray(s.state?.puck) && s.state.puck.len
 // One peer of a match. `role` is 'host' (south) or 'guest' (north). Call
 // receiveControl and receiveInput with what arrives, pump on a short timer,
 // and aim with the local touch in meters. `onState` gets each shown frame.
-// `onPaused(paused)` hears the other player pause or resume the match.
-export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted, onPaused}) {
+// `onPaused(paused)` hears the other player pause or resume the match. The
+// host plays its `settings`, the table's, and sends them to the guest;
+// `onStarted({delay, settings})` tells each side which settings it plays.
+export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted, onPaused, settings = []}) {
   const side = role === 'host' ? 1 : 0, rtt = latency();
-  let session = null, delay = 0, tick = 0, debt = 0, last = 0, aimed = quantize(role === 'host' ? [.61, 2] : [.61, .34]);
+  let session = null, delay = 0, tick = 0, debt = 0, last = 0, aimed = null;
   let echo = 0, echoAt = 0, sentAt = -Infinity, holdUntil = 0, pings = 0, shown = null;
   let repairAsked = -Infinity, compatible = false, mismatch = null;
   // Whether the match is paused, and the number of the last pause or resume
@@ -92,11 +99,13 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
   const pause = on => { paused = on; if (!on) { last = now(); debt = 0; } };
   let pending = null, differentSince = null, estimateAt = 0, lead = 0, leads = [];
 
-  function start(chosen) {
+  function start(chosen, table) {
     delay = chosen;
-    session = core.startSession({side, delay, freeze: FREEZE, window: WINDOW});
+    // The paddle stays where the match puts it until the first touch.
+    aimed ??= quantize(core.newMatch(table).mallets[side]);
+    session = core.startSession({side, delay, freeze: FREEZE, window: WINDOW, settings: table});
     last = now();
-    onStarted?.({delay});
+    onStarted?.({delay, settings: table});
   }
   const ping = () => sendControl({type: 'ping', at: now()});
 
@@ -143,12 +152,12 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
         if (++pings < PINGS) ping();
         else {
           const chosen = delayFor(rtt.oneWay(.95));
-          sendControl({type: 'start', delay: chosen});
-          start(chosen);
+          sendControl({type: 'start', delay: chosen, settings});
+          start(chosen, settings);
         }
       } else if (message.type === 'start' && role === 'guest' && !session) {
-        if (!whole(message.delay, 12) || message.delay < 1) return false;
-        start(message.delay);
+        if (!whole(message.delay, 12) || message.delay < 1 || !validSettings(message.settings)) return false;
+        start(message.delay, message.settings);
       } else if (message.type === 'delay' && role === 'guest' && session) {
         if (!whole(message.delay, 12) || message.delay < 1 || !whole(message.from, 2 ** 40)) return false;
         pending = {delay: message.delay, from: message.from};

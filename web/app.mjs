@@ -41,6 +41,16 @@ addEventListener('visibilitychange',()=>audio.shown(!document.hidden));
 let heardShown=0;
 // Which side the table and the controls take, kept on this device and
 // applied before the interface draws, so the table does not jump.
+// The table's settings, kept on this device as a list of whole numbers in
+// the order of core/Settings.roc: practice and hosting use them. The core
+// holds each to its range, so anything else stored here means the defaults.
+const SETTINGS_KEY='air-hockey-settings';
+const saved=()=>{
+  try {
+    const list=JSON.parse(localStorage.getItem(SETTINGS_KEY));
+    return Array.isArray(list)&&list.length<=64&&list.every(Number.isInteger)?list:[];
+  } catch { return []; }
+};
 const SIDES_KEY='air-hockey-sides';
 const swapped=(()=>{ try { return localStorage.getItem(SIDES_KEY)==='swapped'; } catch { return false; } })();
 document.documentElement.dataset.sides=swapped?'swapped':'normal';
@@ -70,7 +80,7 @@ const scored=()=>ui?.score(state.score,finished(state));
 
 function reset(role) {
   pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
-  pointer=steering(); state=physics.newMatch(); debt=0; cpu=null; paused=false; airSwitch=0; airOn=true; airLevel=1;
+  pointer=steering(); state=physics.newMatch(saved()); debt=0; cpu=null; paused=false; airSwitch=0; airOn=true; airLevel=1;
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
 }
@@ -112,6 +122,7 @@ function configureChannels({control,inputs},role) {
     }
   };
   link=lockstepLink({role,core:createCore(core,coreMath),now:()=>performance.now(),sendControl,sendInput,onState,
+    settings:role==='host'?saved():[],
     onPaused:on=>{paused=on;ui.paused(on);},
     onStarted:()=>{ready=true;connected();}});
   const ownLink=link;
@@ -396,7 +407,7 @@ requestAnimationFrame(frame);
 try {
   physics=await loadRocCore();
   rocModules=await loadRocModules();
-  state=physics.newMatch(); input=state.mallets[1]; paced=input;
+  state=physics.newMatch(saved()); input=state.mallets[1]; paced=input;
   ui.ready();
   document.documentElement.dataset.ready='true';
   document.documentElement.dataset.build=build.revision;

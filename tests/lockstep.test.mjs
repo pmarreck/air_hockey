@@ -37,8 +37,8 @@ function touches(side, seed, still = false) {
 
 // Runs both peers. `network(tick)` returns {loss, duplicate, latency()} or null
 // for a cut link. Returns each side's checksums, status counts and samples.
-function play({ticks, network, seed = 1, still = [false, false], after, delayAt = () => SETTINGS.delay}) {
-  const peers = [0, 1].map(side => newCore().startSession({side, ...SETTINGS}));
+function play({ticks, network, seed = 1, still = [false, false], after, delayAt = () => SETTINGS.delay, table}) {
+  const peers = [0, 1].map(side => newCore().startSession({side, ...SETTINGS, settings: table}));
   const sample = [touches(0, seed * 2 + 1, still[0]), touches(1, seed * 2 + 2, still[1])];
   const samples = [[], []], checks = [new Map(), new Map()], statuses = [{}, {}], shown = [[], []];
   const random = generator(seed * 7 + 3);
@@ -75,8 +75,8 @@ function play({ticks, network, seed = 1, still = [false, false], after, delayAt 
 // first `delay` ticks. A touch sampled at timeline tick n is its input for tick
 // n + delay(n), unless that tick is already scheduled, in which case the touch
 // is dropped; skipped ticks repeat the previous input.
-function replayDigests(samples, ticks, delayAt = () => SETTINGS.delay) {
-  const start = newMatch().mallets.map(quantize), digests = new Map(), states = [];
+function replayDigests(samples, ticks, delayAt = () => SETTINGS.delay, table) {
+  const start = reference.newMatch(table).mallets.map(quantize), digests = new Map(), states = [];
   const logs = [0, 1].map(side => {
     const log = [null, ...Array(SETTINGS.delay).fill(start[side])];
     for (let n = 1; n <= ticks; n++) {
@@ -86,7 +86,7 @@ function replayDigests(samples, ticks, delayAt = () => SETTINGS.delay) {
     }
     return log;
   });
-  let state = newMatch();
+  let state = reference.newMatch(table);
   for (let tick = 1; tick <= ticks; tick++) {
     const input = side => logs[side][tick];
     state = reference.step(state, [meters(input(0)), meters(input(1))]);
@@ -193,6 +193,55 @@ test('a corrupted guest is caught by checksum and repaired from the host snapsho
   }
   assert.equal(run.shown[0][ticks].desync, false);
   assert.equal(run.shown[1][ticks].desync, false);
+});
+
+// A table with every setting changed, in the order of core/Settings.roc: first
+// to 3, a 250 mm puck, 300 mm paddles, and so on.
+const CHANGED = [3, 250, 300, 600, 100, 400, 120, 100, 100, 50, 50, 50, 10, 20, 100, 100, 200, 10];
+
+test('peers on a table with changed settings confirm the same states as a straight replay of it', () => {
+  const ticks = 1200;
+  const run = play({ticks, network: tick => tick > ticks - 120 ? steady(2)() : {loss: .2, duplicate: .1, latency: random => 1 + Math.floor(random() * 10)}, table: CHANGED});
+  const {digests, states} = replayDigests(run.samples, ticks, undefined, CHANGED);
+  let compared = 0;
+  for (const [tick, expected] of digests) {
+    for (const side of [0, 1]) {
+      if (!run.checks[side].has(tick)) continue;
+      assert.equal(run.checks[side].get(tick), expected, `side ${side} tick ${tick}`);
+      compared++;
+    }
+  }
+  assert.ok(compared >= 30, `compared ${compared} checksums`);
+  // The same inputs on the default table play out differently.
+  assert.notEqual(digest(replayDigests(run.samples, 600).states[600]), digest(states[600]));
+  for (const side of [0, 1]) {
+    const {world} = run.shown[side][ticks].state;
+    assert.deepEqual([world.puck, world.wonAt], [.125, 3]);
+    assert.equal(run.shown[side][ticks].desync, false);
+  }
+});
+
+test('a repair restores a guest\'s world along with its positions', () => {
+  const ticks = 900, usual = reference.newMatch().world;
+  let corruptedAt = 0, repairedAt = 0;
+  const run = play({ticks, network: steady(2), table: CHANGED, after(tick, [guest, host], shown) {
+    if (tick === 300) {
+      const snap = host.snapshot();
+      snap.state.world = usual;
+      guest.restore(snap);
+      corruptedAt = tick;
+    } else if (corruptedAt && !repairedAt && (shown[0][tick].desync || shown[1][tick].desync)) {
+      repairedAt = tick;
+      guest.restore(host.snapshot());
+    }
+  }});
+  assert.ok(repairedAt > corruptedAt && repairedAt <= corruptedAt + 70, `repaired at ${repairedAt}`);
+  assert.equal(run.shown[0][corruptedAt + 1].state.world.puck, usual.puck, 'the guest played the wrong table');
+  assert.equal(run.shown[0][ticks].state.world.puck, .125);
+  const {digests} = replayDigests(run.samples, ticks, undefined, CHANGED);
+  for (const tick of [780, 840]) {
+    for (const side of [0, 1]) assert.equal(run.checks[side].get(tick), digests.get(tick), `side ${side} tick ${tick}`);
+  }
 });
 
 // Regression: a session froze once its match was over, stepping the same

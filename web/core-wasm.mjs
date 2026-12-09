@@ -105,11 +105,11 @@ export function createCore(coreModule, coreMathModule) {
       const b = io();
       return [b[OPPONENT], b[OPPONENT + 1]];
     },
-    // Start this core's lockstep session (one per core), replacing any other.
-    // Buffer layouts match core/main.roc.
-    startSession({side, delay, freeze, window}) {
+    // Start this core's lockstep session (one per core), replacing any other,
+    // on a table with these settings. Buffer layouts match core/main.roc.
+    startSession({side, delay, freeze, window, settings = []}) {
       const b = io();
-      b[0] = side; b[1] = delay; b[2] = freeze; b[3] = window;
+      b[0] = side; b[1] = delay; b[2] = freeze; b[3] = window; b[4] = settings.length; b.set(settings, 5);
       call(exports.air_session_start);
       const event = kind => call(() => exports.air_session_event(kind));
       let world = null;

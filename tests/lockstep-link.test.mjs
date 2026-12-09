@@ -69,8 +69,9 @@ test('a link refuses another build and anything before a matching hello', () => 
   assert.equal(other.receiveControl({type: 'hello', version: 'air-hockey/2:else', build: 'r40-abcdef'}), false);
   assert.deepEqual(other.mismatch, {ours: build.revision, theirs: 'r40-abcdef'});
   assert.equal(link.receiveControl({type: 'hello', version: messages[0].version}), true);
-  assert.equal(link.receiveControl({type: 'start', delay: 99}), false, 'an impossible delay');
-  assert.equal(link.receiveControl({type: 'start', delay: 2}), true);
+  assert.equal(link.receiveControl({type: 'start', delay: 99, settings: []}), false, 'an impossible delay');
+  assert.equal(link.receiveControl({type: 'start', delay: 2}), false, 'no settings');
+  assert.equal(link.receiveControl({type: 'start', delay: 2, settings: []}), true);
   assert.equal(link.started, true);
   assert.equal(link.receiveControl({type: 'delay', delay: 0, from: 40}), false, 'a zero delay');
   assert.equal(link.receiveControl({type: 'delay', delay: 4, from: 4.5}), false, 'a fractional tick');
@@ -78,13 +79,25 @@ test('a link refuses another build and anything before a matching hello', () => 
   assert.deepEqual(link.pendingDelay, {delay: 4, from: 40});
 });
 
+test('a start message with settings that are not a short list of whole numbers ends the match', () => {
+  for (const settings of ['7', [7.5], [NaN], new Array(65).fill(7), [1e7], [7, '111'], null]) {
+    const core = createCore(coreModule, coreMathModule), sent = [];
+    const link = lockstepLink({role: 'guest', core, now: () => 0, sendControl: m => sent.push(m), sendInput: () => {}});
+    link.open();
+    assert.equal(link.receiveControl({type: 'hello', version: sent[0].version}), true);
+    assert.equal(link.receiveControl({type: 'start', delay: 2, settings}), false, JSON.stringify(settings));
+    assert.equal(link.started, false);
+  }
+});
+
 // Two links on a shared fake clock. Control messages arrive in order after
-// `controlMs`; input packets after `inputMs`, some of them lost.
-function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3} = {}) {
+// `controlMs`; input packets after `inputMs`, some of them lost. The host
+// plays with `settings`.
+function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} = {}) {
   let clock = 1000, s = seed, latencyOf = inputMs;
   const random = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
   const sessions = {}, sent = {host: [], guest: []}, controls = {host: [], guest: []}, queue = [];
-  const heardPause = {host: [], guest: []};
+  const heardPause = {host: [], guest: []}, started = {host: [], guest: []};
   const deliver = (at, to, kind, data) => queue.push({at, to, kind, data});
   const links = {};
   for (const role of ['host', 'guest']) {
@@ -92,6 +105,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3} = {}) {
     const core = createCore(coreModule, coreMathModule);
     const capture = {...core, startSession: options => (sessions[role] = core.startSession(options))};
     links[role] = lockstepLink({role, core: capture, now: () => clock, onPaused: on => heardPause[role].push(on),
+      settings: role === 'host' ? settings : undefined, onStarted: info => started[role].push(info),
       sendControl: m => { controls[role].push(m); deliver(clock + controlMs, other, 'control', JSON.parse(JSON.stringify(m))); },
       sendInput: b => {
         sent[role].push(decodePacket(b));
@@ -109,8 +123,20 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3} = {}) {
     }
   };
   links.host.open(); links.guest.open();
-  return {links, sessions, sent, controls, heardPause, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
+  return {links, sessions, sent, controls, heardPause, started, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
 }
+
+test('the guest plays the host\'s settings, and both hear which they are', () => {
+  const changed = [3, 250, 300, 600, 100, 400, 120, 100, 100, 50, 50, 50, 10, 20, 100, 100, 200, 10];
+  const m = match({settings: changed});
+  m.run(300);
+  assert.deepEqual(m.started.host.map(s => s.settings), [changed]);
+  assert.deepEqual(m.started.guest.map(s => s.settings), [changed]);
+  for (const role of ['host', 'guest']) {
+    const {world} = m.links[role].pump().state;
+    assert.deepEqual([world.puck, world.wonAt], [.125, 3], role);
+  }
+});
 
 const checks = packets => new Map(packets.filter(p => p.check[0] > 0).map(p => [p.check[0], p.check[1]]));
 
