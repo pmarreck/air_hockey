@@ -23,7 +23,7 @@ try {
   // Peak level and loudness of each channel, for a sound rendered offline.
   const rendered=await page.evaluate(`(async()=>{
     const {voices}=await import('./audio.mjs');
-    const {TABLE}=await import('./match.mjs');
+
     const measure=async (sound,seconds=2)=>{
       const context=new OfflineAudioContext(2,44100*seconds,44100);
       voices(context).play(sound,0);
@@ -34,18 +34,18 @@ try {
       const tail=Math.max(...channels.map(c=>c.subarray(c.length-4410).reduce((m,v)=>Math.max(m,Math.abs(v)),0)));
       return {peak,rms,tail};
     };
-    const middle=TABLE.middleX, out={};
+    const middle=.5, out={};
     for (const kind of ['paddle','rail','post']) {
-      out[kind]=await measure({kind,strength:6,x:middle});
-      out[kind+'-soft']=await measure({kind,strength:.5,x:middle});
+      out[kind]=await measure({kind,strength:6,across:middle});
+      out[kind+'-soft']=await measure({kind,strength:.5,across:middle});
     }
-    out.land=await measure({kind:'land',strength:1,x:middle});
-    out.goal=await measure({kind:'goal',strength:1,x:middle});
-    out.conceded=await measure({kind:'goal',strength:-1,x:middle});
-    out.won=await measure({kind:'won',strength:1,x:middle},3);
-    out.lost=await measure({kind:'lost',strength:1,x:middle},3);
-    out.left=await measure({kind:'rail',strength:6,x:.05});
-    out.right=await measure({kind:'rail',strength:6,x:TABLE.width-.05});
+    out.land=await measure({kind:'land',strength:1,across:middle});
+    out.goal=await measure({kind:'goal',strength:1,across:middle});
+    out.conceded=await measure({kind:'goal',strength:-1,across:middle});
+    out.won=await measure({kind:'won',strength:1,across:middle},3);
+    out.lost=await measure({kind:'lost',strength:1,across:middle},3);
+    out.left=await measure({kind:'rail',strength:6,across:.04});
+    out.right=await measure({kind:'rail',strength:6,across:.96});
     return out;
   })()`);
   for (const [name,{peak,tail}] of Object.entries(rendered)) {

@@ -5,10 +5,10 @@
 // real table, in the shipped Roc core.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {load, newCore} from './site.mjs';
+import {load, newCore, tableOf} from './site.mjs';
 
-const [{TABLE}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
-const physics = newCore(), newMatch = () => physics.newMatch();
+const [{digest}] = await Promise.all(['protocol.mjs'].map(load));
+const physics = newCore(), newMatch = () => physics.newMatch(), TABLE = tableOf(newMatch().world);
 const UP = 1;
 // The north paddle parked out of the way.
 const away = [1.05, .2];

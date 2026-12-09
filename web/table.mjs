@@ -1,11 +1,12 @@
-import {TABLE} from './match.mjs';
-
+// The rink, drawn W by H units with its playing surface at left, top, width
+// by height units, scaled from the match's world: its table's size, goal
+// posts, puck and paddles.
 const W=430,H=780,left=31,top=31,width=368,height=718;
 const C={red:['#ff7961','#bf312d','#701d24'],blue:['#76d6ff','#237ac4','#123d66']};
 // Drawing units per meter across the table; discs are drawn to this scale.
-const perMeter = width/TABLE.width;
-const xOf = x => left + x*perMeter;
-const yOf = y => top + y/TABLE.length*height;
+const perMeter = world => width/world.width;
+const xOf = (x,world) => left + x*perMeter(world);
+const yOf = (y,world) => top + y/world.height*height;
 
 function circle(ctx,x,y,r) { ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); }
 function fill(ctx,x,y,w,h,r,color) {
@@ -18,7 +19,7 @@ function gradient(ctx,x,y,a,b,stops) {
   return paint;
 }
 
-function rink(ctx) {
+function rink(ctx,world) {
   fill(ctx,4,7,422,766,24,'#11161b');
   fill(ctx,8,10,414,756,21,gradient(ctx,8,0,421,18,[[0,'#a9b0b2'],[.045,'#313b41'],[.51,'#626d72'],[.94,'#2c373d'],[1,'#b2b8b9']]));
   fill(ctx,16,16,398,747,15,'#151e24');
@@ -36,7 +37,7 @@ function rink(ctx) {
   ctx.lineWidth=3;ctx.stroke();
   circle(ctx,215,390,4);ctx.fillStyle='#39678c';ctx.fill();
   // Goal creases: an inner arc through the goal posts and a wider outer one.
-  const crease=(xOf(TABLE.rightPost)-xOf(TABLE.leftPost))/2;
+  const crease=(xOf(world.rightPost,world)-xOf(world.leftPost,world))/2;
   for(const [y,tint,start,end] of [[top,'#b6433b',0,Math.PI],[749,'#236aa0',Math.PI,2*Math.PI]]){
     ctx.beginPath();ctx.arc(215,y,crease*1.45,start,end);ctx.strokeStyle=tint;ctx.lineWidth=3;ctx.stroke();
     ctx.beginPath();ctx.arc(215,y,crease,start,end);ctx.lineWidth=1;ctx.stroke();
@@ -44,8 +45,8 @@ function rink(ctx) {
   ctx.restore();
   for(const y of [19,744]){
     const goal=gradient(ctx,0,y,0,y+17,[[0,'#4d545a'],[.25,'#121820'],[.7,'#050810'],[1,'#3b4850']]);
-    fill(ctx,xOf(TABLE.leftPost),y,xOf(TABLE.rightPost)-xOf(TABLE.leftPost),17,4,goal);
-    for(const x of [xOf(TABLE.leftPost),xOf(TABLE.rightPost)]) {
+    fill(ctx,xOf(world.leftPost,world),y,xOf(world.rightPost,world)-xOf(world.leftPost,world),17,4,goal);
+    for(const x of [xOf(world.leftPost,world),xOf(world.rightPost,world)]) {
       circle(ctx,x,y+8,3.1);ctx.fillStyle='#bcc3c8';ctx.fill();
     }
   }
@@ -99,22 +100,25 @@ export function table(canvas) {
   const ctx=canvas.getContext('2d'), back=document.createElement('canvas'), bg=back.getContext('2d');
   // The canvas is drawn at the resolution of the space it fills, so the rink
   // stays sharp whether it fills a phone or a desktop window's height.
-  let pixels=0, stale=true, turned=0, drawn=performance.now();
+  // The world the cached rink was drawn for: a match with other goals
+  // redraws it.
+  let pixels=0, stale=true, turned=0, drawn=performance.now(), drawnWorld=null;
   const changed=()=>{stale=true;};
   new ResizeObserver(changed).observe(canvas);
   addEventListener('resize',changed);
-  function fit() {
+  function fit(world) {
     stale=false;
     const next=resolution(canvas.getBoundingClientRect(),devicePixelRatio||1);
-    if (next===pixels) return;
-    pixels=next;
+    if (next===pixels && world===drawnWorld) return;
+    pixels=next; drawnWorld=world;
     canvas.width=back.width=Math.round(W*pixels);
     canvas.height=back.height=Math.round(H*pixels);
-    bg.setTransform(pixels,0,0,pixels,0,0);rink(bg);
+    bg.setTransform(pixels,0,0,pixels,0,0);rink(bg,world);
     ctx.setTransform(pixels,0,0,pixels,0,0);
   }
   function render(state,side) {
-    if (stale) fit();
+    const world=state.world;
+    if (stale || world!==drawnWorld) fit(world);
     const now=performance.now(), spin=state.puck[4];
     turned=(turned+Math.max(-SHOWN_SPIN,Math.min(SHOWN_SPIN,spin))*Math.min(.1,(now-drawn)/1000))%(2*Math.PI);
     drawn=now;
@@ -124,24 +128,26 @@ export function table(canvas) {
     ctx.drawImage(back,0,0,W,H);
     // Paddles on the table, then the puck, then a paddle holding the puck
     // under its rim, then lifted paddles, half seen-through, in the air.
-    const paddle=(p,i)=>disc(ctx,xOf(p[0]),yOf(p[1]),TABLE.mallet*perMeter,i===0?C.red:C.blue,true);
+    const scale=perMeter(world), x=at=>xOf(at,world), y=at=>yOf(at,world);
+    const paddle=(p,i)=>disc(ctx,x(p[0]),y(p[1]),world.mallet*scale,i===0?C.red:C.blue,true);
     state.mallets.forEach((p,i)=>{ if (!p[2] && !p[3]) paddle(p,i); });
-    disc(ctx,xOf(state.puck[0]),yOf(state.puck[1]),TABLE.puck*perMeter,['#464a50','#292e34','#10161c'],false);
-    spinDots(ctx,xOf(state.puck[0]),yOf(state.puck[1]),TABLE.puck*perMeter,turned);
+    disc(ctx,x(state.puck[0]),y(state.puck[1]),world.puck*scale,['#464a50','#292e34','#10161c'],false);
+    spinDots(ctx,x(state.puck[0]),y(state.puck[1]),world.puck*scale,turned);
     state.mallets.forEach((p,i)=>{ if (p[3]) paddle(p,i); });
     ctx.globalAlpha=LIFTED;
     state.mallets.forEach((p,i)=>{ if (p[2]) paddle(p,i); });
     ctx.globalAlpha=1;
     ctx.restore();
   }
-  function target(clientX,clientY,side) {
+  // Where on the table, in meters, a pointer at (clientX, clientY) points.
+  function target(clientX,clientY,side,world) {
     const rect=canvas.getBoundingClientRect();
     const scale=Math.min(rect.width/W,rect.height/H);
     let x=(clientX-rect.left-(rect.width-W*scale)/2)/scale;
     let y=(clientY-rect.top-(rect.height-H*scale)/2)/scale;
     if (side===0) {x=W-x;y=H-y;}
     const boundary = (n,max) => Math.max(0,Math.min(n,max));
-    return [boundary((x-left)/width*TABLE.width,TABLE.width),boundary((y-top)/height*TABLE.length,TABLE.length)];
+    return [boundary((x-left)/width*world.width,world.width),boundary((y-top)/height*world.height,world.height)];
   }
   return {render,target};
 }

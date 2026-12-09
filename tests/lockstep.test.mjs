@@ -4,10 +4,10 @@
 // inputs through a separate instance of the Roc core.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {load, newCore} from './site.mjs';
+import {load, newCore, tableOf} from './site.mjs';
 
-const [{TABLE}, {digest}, {quantize}] = await Promise.all(['match.mjs', 'protocol.mjs', 'core-wasm.mjs'].map(load));
-const reference = newCore(), newMatch = () => reference.newMatch();
+const [{digest}, {quantize}] = await Promise.all(['protocol.mjs', 'core-wasm.mjs'].map(load));
+const reference = newCore(), newMatch = () => reference.newMatch(), TABLE = tableOf(newMatch().world);
 const SETTINGS = {delay: 3, freeze: 4, window: 36};
 
 function generator(seed) {

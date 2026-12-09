@@ -8,10 +8,10 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {fixture, replay} from './replay.mjs';
-import {load, newCore} from './site.mjs';
+import {load, newCore, tableOf} from './site.mjs';
 
-const [{TABLE}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
-const roc = newCore(), newMatch = settings => roc.newMatch(settings);
+const [{digest}] = await Promise.all(['protocol.mjs'].map(load));
+const roc = newCore(), newMatch = settings => roc.newMatch(settings), TABLE = tableOf(roc.newMatch().world);
 const recorded = name => readFile(new URL(name, import.meta.url), 'utf8').then(JSON.parse);
 
 // A small deterministic generator, so every failure reproduces.
@@ -29,7 +29,7 @@ test('a new match\'s world is today\'s constants, bit for bit', () => {
   const world = roc.newMatch().world;
   const today = {width: 1.22, height: 2.34, wonAt: 7, puck: .0555, mallet: .101, leftPost: .30, rightPost: .92,
     share: 1, dragWeight: 1, paddleBounce: .91, railImpulse: 1.88, postBounce: .84, paddleGrip: .25, railGrip: .15,
-    postGrip: .1, glide: .00075, airDrag: .6, airOff: 5, paddleTop: 6.4, puckTop: 16, slope: 0};
+    postGrip: .1, glide: .00075, airDrag: .6, airOff: 5, paddleTop: 6.4, puckTop: 16, slope: 0, post: .012};
   assert.deepEqual(Object.keys(world), Object.keys(today));
   for (const [key, value] of Object.entries(today)) assert.ok(Object.is(world[key], value), `${key}: ${world[key]} is not ${value}`);
 });

@@ -27,7 +27,8 @@ Physics :: [].{
 	Target : { x : F64, y : F64, lifted : Bool, air_switch : Bool }
 
 	## The table's numbers for one match, from its settings by `world!`:
-	## the table's size (fixed, carried so the page can draw it), the winning
+	## the table's size and its posts' radius (fixed, carried so the page can
+	## draw them), the winning
 	## score, the puck's and paddles' radii `r` and `mr`, the goal posts'
 	## centers, the share of a held paddle's push a paddle of the chosen
 	## weight gives (`share`, 1 for a held paddle), how much the puck's weight
@@ -58,6 +59,7 @@ Physics :: [].{
 		paddle_top : F64,
 		puck_top : F64,
 		slope : F64,
+		post : F64,
 	}
 
 	## `air` is how hard the blower runs, from 0 (off) to 1 (full).
@@ -102,6 +104,7 @@ Physics :: [].{
 			paddle_top: over!(s.paddle_top, 10),
 			puck_top: over!(s.puck_top, 10),
 			slope: over!(s.slope, 10),
+			post,
 		}
 	}
 

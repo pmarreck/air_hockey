@@ -15,20 +15,20 @@
 // The output is a fixture: rerun it only to create a new version, never to
 // make a failing implementation pass.
 import {writeFile} from 'node:fs/promises';
-import {load, newCore} from '../tests/site.mjs';
+import {load, newCore, tableOf} from '../tests/site.mjs';
 
 const [output, version, mode] = process.argv.slice(2);
 if (!output || !version || (mode && mode !== 'lift' && mode !== 'world')) {
   throw new Error('usage: node scripts/record-dense-replay.mjs OUTPUT.json VERSION [lift|world]');
 }
 const lifting = mode === 'lift';
-const [{finished, TABLE}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
+const [{finished}, {digest}] = await Promise.all(['match.mjs', 'protocol.mjs'].map(load));
 // The changed table, in the order of core/Settings.roc: first to 21, a bigger
 // puck and paddles, a narrower goal, a heavier puck, a 300 g paddle, more
 // bounce off paddles and rails and less off posts, more grip, more glide,
 // drag and air-off friction, a faster paddle and puck, and a slope toward blue.
 const settings = mode === 'world' ? [21, 160, 260, 500, 80, 300, 105, 95, 70, 40, 30, 20, 50, 90, 80, 80, 200, 6] : undefined;
-const physics = newCore(), newMatch = () => physics.newMatch(settings);
+const physics = newCore(), newMatch = () => physics.newMatch(settings), TABLE = tableOf(newMatch().world);
 
 let seed = lifting ? 20261208n : mode === 'world' ? 20261209n : 20261207n;
 const random = () => {

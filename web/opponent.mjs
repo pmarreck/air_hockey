@@ -3,8 +3,9 @@
 // fast as the physics allows. Easier levels see the table late, as a human
 // reacts late, and move their paddle more slowly.
 //
-// `reaction` is in seconds and `speed` in meters per second; 6.4 m/s is the
-// fastest any paddle moves.
+// `reaction` is in seconds and `speed` in meters per second, on a table whose
+// paddles top out at the usual 6.4 m/s; on another table each level moves at
+// the same share of that table's top speed.
 export const LEVELS = Object.freeze({
   easy: Object.freeze({reaction:.25, speed:2}),
   medium: Object.freeze({reaction:.1, speed:3.2}),
@@ -17,13 +18,20 @@ export const LEVEL_NAMES = Object.freeze(Object.keys(LEVELS));
 // after each goal, so the player can get into place. Holding back, it guards
 // its goal from its home line, following the puck across, but does not attack.
 export const READY = 1.5;
-const guard = ([x]) => [Math.min(.97,Math.max(.25,x)),.34];
+const USUAL_TOP = 6.4;
+// Holding back, it follows the puck across its home line, as far to each
+// side as the core's opponent guards: wider for a wide goal.
+const guard = ([x], world) => {
+  const low = Math.min(.25, Math.max(world.leftPost, world.mallet));
+  const high = Math.max(.97, Math.min(world.rightPost, world.width - world.mallet));
+  return [Math.min(high, Math.max(low, x)), .34];
+};
 
 // An opponent for one match: call `target(state)` once per tick, in order.
 // `ready` overrides how long it holds back, in seconds.
 export function opponent(bot, level, hz, {ready = READY} = {}) {
   const {reaction, speed} = LEVELS[level] ?? LEVELS.medium;
-  const delay = Math.round(reaction*hz), reach = speed/hz;
+  const delay = Math.round(reaction*hz);
   // The states of the last `delay` ticks and this one, oldest first.
   const seen = [];
   let score = null, holdUntil = 0;
@@ -35,8 +43,10 @@ export function opponent(bot, level, hz, {ready = READY} = {}) {
       }
       seen.push(state);
       if (seen.length > delay+1) seen.shift();
-      const [x,y] = state.tick < holdUntil ? guard(seen[0].puck) : bot(seen[0]);
+      const [x,y] = state.tick < holdUntil ? guard(seen[0].puck, state.world) : bot(seen[0]);
       const [mx,my] = state.mallets[0];
+      // The share is exactly 1 on a table with the usual top speed.
+      const reach = speed*(state.world.paddleTop/USUAL_TOP)/hz;
       const dx = x-mx, dy = y-my, distance = Math.hypot(dx,dy);
       if (distance <= reach) return [x,y];
       return [mx+dx/distance*reach, my+dy/distance*reach];

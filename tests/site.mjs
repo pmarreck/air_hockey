@@ -11,3 +11,5 @@ const [{createCore}, coreModule, coreMathModule] =
   await Promise.all([load('core-wasm.mjs'), compile('core.wasm'), compile('core-math.wasm')]);
 // A fresh instance of the core, the game's simulation, with its own memory.
 export const newCore = () => createCore(coreModule, coreMathModule);
+// The table's sizes, by the names the tests use, from a match's world.
+export const tableOf = world => ({...world, length: world.height, middleX: world.width / 2, middleY: world.height / 2});

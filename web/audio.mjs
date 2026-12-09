@@ -3,7 +3,6 @@
 // rails, a ringing post, the puck dropping into a goal and rattling down the
 // return, and the hum of the blower under the table. Each sound comes from
 // where it happened, left to right across the table.
-import {TABLE} from './match.mjs';
 
 // How loud the blower hums under the other sounds, out of 1.
 export const HUM = .045;
@@ -46,10 +45,11 @@ export function voices(context) {
   const white = noise(context);
   // Each burst starts somewhere else in the noise, in a fixed rotation.
   let bursts = 0;
-  const placed = x => {
+  // A sound `across` the table, from 0 at the listener's left to 1 at their right.
+  const placed = across => {
     if (!context.createStereoPanner) return master;
     const pan = context.createStereoPanner();
-    pan.pan.value = Math.max(-1, Math.min(1, (x / TABLE.width * 2 - 1) * .7));
+    pan.pan.value = Math.max(-1, Math.min(1, (across * 2 - 1) * .7));
     pan.connect(master);
     return pan;
   };
@@ -130,7 +130,7 @@ export function voices(context) {
       if (!make || time - (last[sound.kind] ?? -1) < GAP) return false;
       last[sound.kind] = time;
       const hit = sound.kind === 'paddle' || sound.kind === 'rail' || sound.kind === 'post';
-      make(placed(sound.x), time, hit ? HIT * loudness(sound.strength) : sound.strength);
+      make(placed(sound.across), time, hit ? HIT * loudness(sound.strength) : sound.strength);
       return true;
     },
     // The blower spins down with the air: quieter, and lower as the fan slows.

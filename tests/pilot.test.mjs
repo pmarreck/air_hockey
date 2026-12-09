@@ -3,14 +3,14 @@ import {once} from 'node:events';
 import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
-import {newCore} from './site.mjs';
+import {newCore, tableOf} from './site.mjs';
 
 const product=resolve(process.env.AIR_HOCKEY_PRODUCT), root=join(product,'share','air-hockey');
 const website=join(root,'web'), asset=name=>pathToFileURL(join(website,name));
-const [{TABLE},{build},{makeServer}]=
-  await Promise.all([import(asset('match.mjs')),import(asset('build-info.mjs')),import(pathToFileURL(join(root,'server.mjs')))]);
+const [{build},{makeServer}]=
+  await Promise.all([import(asset('build-info.mjs')),import(pathToFileURL(join(root,'server.mjs')))]);
 // The shipped Roc core, the game's simulation.
-const physics=newCore(), newMatch=()=>physics.newMatch(), idle=newMatch().mallets;
+const physics=newCore(), newMatch=()=>physics.newMatch(), TABLE=tableOf(newMatch().world), idle=newMatch().mallets;
 
 const advance=(s,n,targets=idle)=>{
   for(let i=0;i<n;i++)s=physics.step(s,targets);

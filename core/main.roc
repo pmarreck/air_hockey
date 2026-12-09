@@ -13,7 +13,7 @@ import Settings
 #   16 the air, from 0 to 1,
 #   17..19 north target x, y, flags; 20..22 south target,
 #   23, 24 the opponent's target.
-# Every state's world sits apart, in slots 1900 through 1920 (`world_base`), in
+# Every state's world sits apart, in slots 1900 through 1921 (`world_base`), in
 # the order of Physics.World's fields; only one state is in the buffer at a
 # time, so they never collide.
 # Flags cross as 0 or 1. A target's or input's flags are 1 while the paddle
@@ -81,12 +81,13 @@ read_world! = || {
 		paddle_top: at!(18),
 		puck_top: at!(19),
 		slope: at!(20),
+		post: at!(21),
 	}
 }
 
 write_world! : Physics.World => {}
 write_world! = |w| {
-	values = [w.width, w.height, w.won_at.to_f64(), w.r, w.mr, w.left_post, w.right_post, w.share, w.drag_weight, w.paddle_bounce, w.rail_impulse, w.post_bounce, w.paddle_grip, w.rail_grip, w.post_grip, w.glide, w.air_drag, w.air_off, w.paddle_top, w.puck_top, w.slope]
+	values = [w.width, w.height, w.won_at.to_f64(), w.r, w.mr, w.left_post, w.right_post, w.share, w.drag_weight, w.paddle_bounce, w.rail_impulse, w.post_bounce, w.paddle_grip, w.rail_grip, w.post_grip, w.glide, w.air_drag, w.air_off, w.paddle_top, w.puck_top, w.slope, w.post]
 	var $i = 0
 	for value in values {
 		Io.set!(world_base + $i, value)

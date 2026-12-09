@@ -2,11 +2,11 @@
 // and move their paddle slowly, so they save fewer shots and shoot softer.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {load, newCore} from './site.mjs';
+import {load, newCore, tableOf} from './site.mjs';
 import {LEVELS, LEVEL_NAMES, opponent, READY} from '../web/opponent.mjs';
 
-const {TABLE, HZ} = await load('match.mjs');
-const physics = newCore(), newMatch = () => physics.newMatch();
+const {HZ} = await load('match.mjs');
+const physics = newCore(), newMatch = () => physics.newMatch(), TABLE = tableOf(newMatch().world);
 const parked = [.15, 2.0];
 
 test('the levels run from easiest to hardest, and an unknown level plays medium', () => {
@@ -44,6 +44,22 @@ test('each level moves its paddle no faster than its speed', () => {
     }
     assert.ok(fastest <= LEVELS[name].speed + 1e-9, `${name} moved at ${fastest} m/s`);
     assert.ok(fastest > LEVELS[name].speed * .9, `${name} reaches its speed: ${fastest} m/s`);
+  }
+});
+
+test('each level\'s speed is its share of the table\'s paddle top speed', () => {
+  // A table whose paddles top out at 3.2 m/s, half the usual 6.4.
+  const slow = physics.newMatch([7, 111, 202, 620, 50, 0, 91, 88, 84, 25, 15, 10, 36, 60, 50, 32]);
+  assert.equal(slow.world.paddleTop, 3.2);
+  for (const name of LEVEL_NAMES) {
+    const cpu = opponent(physics.bot, name, HZ, {ready: 0}), speed = LEVELS[name].speed / 2;
+    let state = {...slow, puck: [.3, .9, 1.5, -2.5, 0]}, fastest = 0;
+    for (let tick = 0; tick < HZ * 4; tick++) {
+      const [x, y] = state.mallets[0];
+      state = physics.step(state, [cpu.target(state), parked]);
+      fastest = Math.max(fastest, Math.hypot(state.mallets[0][0] - x, state.mallets[0][1] - y) * HZ);
+    }
+    assert.ok(fastest <= speed + 1e-9 && fastest > speed * .9, `${name} moved at ${fastest} m/s, not ${speed}`);
   }
 });
 

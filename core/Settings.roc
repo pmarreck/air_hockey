@@ -37,6 +37,9 @@ Settings :: [].{
 	held : I64
 	held = 0
 
+	## Physics version 2 made the goal mouths and the paddles twice regulation
+	## size, so a paddle shows around a fingertip on a phone and still covers
+	## the same share of the goal; version 3 made the puck half again as wide.
 	defaults : Values
 	defaults = {
 		winning_score: 7,

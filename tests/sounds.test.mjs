@@ -3,11 +3,10 @@
 // puck's flight between them is silent however fast drag slows it.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {load, newCore} from './site.mjs';
+import {load, newCore, tableOf} from './site.mjs';
 import {impulse, QUIET, sounds} from '../web/sounds.mjs';
 
-const {TABLE} = await load('match.mjs');
-const physics = newCore(), newMatch = () => physics.newMatch();
+const physics = newCore(), newMatch = () => physics.newMatch(), TABLE = tableOf(newMatch().world);
 
 // Mallets out of the puck's way, held where they are.
 const parked = [[.15, .34], [.15, 2.0]];
@@ -40,7 +39,7 @@ test('a hard shot flies silently, however much drag slows it, until it hits the 
   const [soft] = play([1.0, 1.17, 0, -2, 0], 200);
   assert.equal(soft.kind, 'rail');
   assert.ok(heard[0].strength > 1.5 * soft.strength && soft.strength > QUIET, `${heard[0].strength} against ${soft.strength} m/s`);
-  assert.ok(Math.abs(heard[0].x - 1.0) < .05, 'it is heard where it hit');
+  assert.ok(Math.abs(heard[0].across * TABLE.width - 1.0) < .05, 'it is heard where it hit');
 });
 
 test('the puck striking a paddle, and a goal post, is heard as that', () => {
@@ -95,5 +94,5 @@ test('a goal is heard as the player\'s own or the other\'s, and the last one as 
 test('sounds are placed from the listener\'s side of the table', () => {
   const [near] = play([1.0, 1.17, 0, -12, 0], 40, parked, 1);
   const [far] = play([1.0, 1.17, 0, -12, 0], 40, parked, 0);
-  assert.ok(Math.abs(near.x - 1.0) < .05 && Math.abs(far.x - (TABLE.width - 1.0)) < .05);
+  assert.ok(Math.abs(near.across * TABLE.width - 1.0) < .05 && Math.abs(far.across * TABLE.width - (TABLE.width - 1.0)) < .05);
 });

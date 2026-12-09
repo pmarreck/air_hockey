@@ -337,7 +337,7 @@ expect power_of_256(7) == 72057594037927936
 ## A world for the expectations below, which test scheduling and packets, not
 ## the physics.
 test_world : Physics.World
-test_world = { width: 1.22, height: 2.34, won_at: 7, r: 0.0555, mr: 0.101, left_post: 0.3, right_post: 0.92, share: 1.0, drag_weight: 1.0, paddle_bounce: 0.91, rail_impulse: 1.88, post_bounce: 0.84, paddle_grip: 0.25, rail_grip: 0.15, post_grip: 0.1, glide: 0.00075, air_drag: 0.6, air_off: 5.0, paddle_top: 6.4, puck_top: 16.0, slope: 0.0 }
+test_world = { width: 1.22, height: 2.34, won_at: 7, r: 0.0555, mr: 0.101, left_post: 0.3, right_post: 0.92, share: 1.0, drag_weight: 1.0, paddle_bounce: 0.91, rail_impulse: 1.88, post_bounce: 0.84, paddle_grip: 0.25, rail_grip: 0.15, post_grip: 0.1, glide: 0.00075, air_drag: 0.6, air_off: 5.0, paddle_top: 6.4, puck_top: 16.0, slope: 0.0, post: 0.012 }
 
 expect {
 	start = Physics.start(test_world)

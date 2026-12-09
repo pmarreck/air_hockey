@@ -4,7 +4,7 @@
 // to it, and its effects arrive in `handlers`.
 import {build} from './build-info.mjs';
 import {createCore,fetchVerified,loadRocCore,loadRocModules} from './core-wasm.mjs';
-import {finished,HZ,TABLE} from './match.mjs';
+import {finished,HZ} from './match.mjs';
 import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
 import {qrImage} from './qr.mjs';
@@ -314,13 +314,13 @@ document.addEventListener('close',event=>{
 canvas.addEventListener('pointerdown',event=>{
   if (!state) return;
   if (mode==='practice' && paused) { paused=false; ui.paused(false); }
-  const point=rink.target(event.clientX,event.clientY,side);
-  if (!pointer.down(event.pointerId,side===1 ? point[1]>=TABLE.middleY : point[1]<=TABLE.middleY)) return;
+  const point=rink.target(event.clientX,event.clientY,side,state.world), middle=state.world.height/2;
+  if (!pointer.down(event.pointerId,side===1 ? point[1]>=middle : point[1]<=middle)) return;
   canvas.setPointerCapture(event.pointerId);
   input=point;
 });
 canvas.addEventListener('pointermove',event=>{
-  if (pointer.steers(event.pointerId)) input=rink.target(event.clientX,event.clientY,side);
+  if (pointer.steers(event.pointerId)) input=rink.target(event.clientX,event.clientY,side,state.world);
 });
 // With no finger on the table the paddle lifts where it is; it comes down
 // where the finger next touches.
@@ -332,8 +332,8 @@ canvas.addEventListener('keydown',event=>{
   if (!move || !input) return;
   event.preventDefault();
   const step=side===0?-.045:.045;
-  input=[Math.max(0,Math.min(TABLE.width,input[0]+step*move[0])),
-    Math.max(0,Math.min(TABLE.length,input[1]+step*move[1]))];
+  input=[Math.max(0,Math.min(state.world.width,input[0]+step*move[0])),
+    Math.max(0,Math.min(state.world.height,input[1]+step*move[1]))];
 });
 
 const duration=1000/HZ;

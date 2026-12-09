@@ -9,10 +9,11 @@ const TARGETS = 17, OPPONENT = 23, WORLD = 1900;
 // from the match's settings (core/Settings.roc) and never changes during it.
 // They occupy slots 1900 onward in this order, Physics.World's in
 // core/main.roc: the table's width and length, the winning score, the puck's
-// and paddles' radii, the goal posts, then the numbers only the physics uses.
+// and paddles' radii, the goal posts, the numbers only the physics uses, and
+// the posts' radius.
 export const WORLD_FIELDS = Object.freeze(['width', 'height', 'wonAt', 'puck', 'mallet', 'leftPost', 'rightPost',
   'share', 'dragWeight', 'paddleBounce', 'railImpulse', 'postBounce', 'paddleGrip', 'railGrip', 'postGrip', 'glide',
-  'airDrag', 'airOff', 'paddleTop', 'puckTop', 'slope']);
+  'airDrag', 'airOff', 'paddleTop', 'puckTop', 'slope', 'post']);
 // The world in the buffer, or `prior` when it holds the same numbers, so a
 // world keeps its identity from frame to frame.
 function readWorld(s, prior) {
