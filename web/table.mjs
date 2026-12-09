@@ -139,15 +139,22 @@ export function table(canvas) {
     ctx.globalAlpha=1;
     ctx.restore();
   }
-  // Where on the table, in meters, a pointer at (clientX, clientY) points.
-  function target(clientX,clientY,side,world) {
-    const rect=canvas.getBoundingClientRect();
-    const scale=Math.min(rect.width/W,rect.height/H);
-    let x=(clientX-rect.left-(rect.width-W*scale)/2)/scale;
-    let y=(clientY-rect.top-(rect.height-H*scale)/2)/scale;
-    if (side===0) {x=W-x;y=H-y;}
-    const boundary = (n,max) => Math.max(0,Math.min(n,max));
-    return [boundary((x-left)/width*world.width,world.width),boundary((y-top)/height*world.height,world.height)];
-  }
+  const target=(clientX,clientY,side,world,above)=>pointOn(canvas.getBoundingClientRect(),clientX,clientY,side,world,above);
   return {render,target};
+}
+
+// Where on the table, in meters, a press at (clientX, clientY) puts the
+// paddle, for a rink drawn in `rect`. Each player sees their own end at the
+// bottom. A finger's paddle sits `above` CSS pixels up the screen from it,
+// toward the other player, so it shows past the fingertip; across the band
+// twice that wide before the player's own end it eases back under the
+// finger, so that end stays in reach.
+export function pointOn(rect,clientX,clientY,side,world,above=0) {
+  const scale=Math.min(rect.width/W,rect.height/H), lift=above/scale;
+  let x=(clientX-rect.left-(rect.width-W*scale)/2)/scale;
+  let y=(clientY-rect.top-(rect.height-H*scale)/2)/scale;
+  if (lift) y-=lift*Math.max(0,Math.min(1,(top+height-y)/(2*lift)));
+  if (side===0) {x=W-x;y=H-y;}
+  const boundary = (n,max) => Math.max(0,Math.min(n,max));
+  return [boundary((x-left)/width*world.width,world.width),boundary((y-top)/height*world.height,world.height)];
 }

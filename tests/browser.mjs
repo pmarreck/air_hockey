@@ -118,10 +118,19 @@ try {
   await guest.wait(`window.wire.some(p=>p.type==='input'&&p.values.length>10)`,'guest inputs');
   assert.equal(await guest.evaluate(touched),false,'no touch yet');
   const box=await guest.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
+  // Each move of the touch, with the table's place on the screen as it moved.
+  await guest.evaluate("window.moves=[];(t=>t.addEventListener('pointermove',e=>moves.push([t.getBoundingClientRect().toJSON(),e.clientX,e.clientY,e.pointerType])))(document.getElementById('table'))");
   await guest.cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.left+box.width*.36,y:box.top+box.height*.8}]});
   await guest.cdp('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:box.left+box.width*.57,y:box.top+box.height*.69}]});
   await guest.cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await guest.wait(touched,'guest touch inputs');
+  // A finger's paddle sits 36 CSS pixels up the screen from it, toward the
+  // host, so it shows past the fingertip: the guest aims there, lifted once
+  // the finger is up, in tenths of a millimeter.
+  const aimed=await guest.evaluate(`import('/table.mjs').then(({pointOn})=>{const [rect,x,y,type]=moves.at(-1);return [type,...[0,36].map(above=>pointOn(rect,x,y,0,{width:1.22,height:2.34},above).map(v=>Math.round(v*10000)).join())];})`);
+  assert.equal(aimed[0],'touch');
+  assert.notEqual(aimed[1],aimed[2],'the finger\'s lift moves the aim');
+  await guest.wait(`window.wire.filter(p=>p.type==='input'&&p.values.length>10).at(-1).values.slice(-3).join()==='${aimed[2]},1'`,'the guest aims above its finger');
   // Chrome only animates the foreground tab; the lockstep pump runs on a timer.
   await host.cdp('Page.bringToFront');
   const started=await host.evaluate(`window.wire.find(p=>p.type==='start')`);

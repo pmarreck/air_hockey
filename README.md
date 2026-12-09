@@ -15,7 +15,10 @@ game plays practice offline and updates itself from its menu.
 
 The game opens with practice waiting: tap the table to start playing “HI”.
 Drag anywhere on your half of the table to steer your paddle; arrow keys work
-on a desktop when the table has focus. The first player to seven wins, unless
+on a desktop when the table has focus. Under a finger the paddle rides just
+above your fingertip, toward the other player, so your finger does not hide
+it; near your own end it comes back under your finger, so you can still reach
+the end wall. The first player to seven wins, unless
 you change that under **Look inside**. “HI”
 has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.

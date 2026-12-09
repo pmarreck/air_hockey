@@ -365,16 +365,22 @@ document.addEventListener('close',event=>{
   if (event.target.id==='lobby' && !event.target.open) ui?.lobbyClosed();
 },true);
 
+// A finger hides what is under it, so a finger's paddle sits this many CSS
+// pixels, about 6 mm on a phone, up the screen from it (see pointOn in
+// web/table.mjs). A mouse or pen points where it is.
+const FINGER=36;
+const aimAt=event=>rink.target(event.clientX,event.clientY,side,state.world,event.pointerType==='touch'?FINGER:0);
 canvas.addEventListener('pointerdown',event=>{
   if (!state) return;
   if (mode==='practice' && paused) { paused=false; ui.paused(false); }
+  // A press steers when the finger itself is on the player's half.
   const point=rink.target(event.clientX,event.clientY,side,state.world), middle=state.world.height/2;
   if (!pointer.down(event.pointerId,side===1 ? point[1]>=middle : point[1]<=middle)) return;
   canvas.setPointerCapture(event.pointerId);
-  input=point;
+  input=aimAt(event);
 });
 canvas.addEventListener('pointermove',event=>{
-  if (pointer.steers(event.pointerId)) input=rink.target(event.clientX,event.clientY,side,state.world);
+  if (pointer.steers(event.pointerId)) input=aimAt(event);
 });
 // With no finger on the table the paddle lifts where it is; it comes down
 // where the finger next touches.
