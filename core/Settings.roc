@@ -97,7 +97,11 @@ Settings :: [].{
 	## so no list can reach the simulation out of range. The paddle's weight
 	## may also be Held (0), and a negative weight means Held too. The goal is
 	## then widened, if need be, so the puck fits between the posts, 12 mm in
-	## radius, with 10 mm to spare.
+	## radius, with 10 mm to spare. And a paddle is at most three times as wide
+	## as the puck: a paddle cannot come nearer a rail than its radius, nor
+	## cross the middle line, so a puck at rest against a side rail on the
+	## middle line is out of every paddle's reach once a paddle is four times
+	## as wide as the puck.
 	from_list : List(I64) -> Values
 	from_list = |list| {
 		var $values = defaults
@@ -109,7 +113,12 @@ Settings :: [].{
 			$index = $index + 1
 		}
 		fitted = $values.puck_mm + 34
-		{ ..$values, goal_mm: if ($values.goal_mm < fitted) fitted else $values.goal_mm }
+		reaching = 3 * $values.puck_mm
+		{
+			..$values,
+			goal_mm: if ($values.goal_mm < fitted) fitted else $values.goal_mm,
+			paddle_mm: if ($values.paddle_mm > reaching) reaching else $values.paddle_mm,
+		}
 	}
 }
 
@@ -152,3 +161,5 @@ expect Settings.from_list(Settings.to_list({ ..Settings.defaults, puck_mm: 300, 
 expect Settings.from_list(Settings.to_list({ ..Settings.defaults, paddle_g: 0 })).paddle_g == 0
 expect Settings.from_list(Settings.to_list({ ..Settings.defaults, paddle_g: 5 })).paddle_g == 20
 expect Settings.from_list(Settings.to_list({ ..Settings.defaults, paddle_g: -4 })).paddle_g == 0
+expect Settings.from_list(Settings.to_list({ ..Settings.defaults, puck_mm: 40, paddle_mm: 400 })).paddle_mm == 120
+expect Settings.from_list(Settings.to_list({ ..Settings.defaults, puck_mm: 300, paddle_mm: 400 })).paddle_mm == 400
