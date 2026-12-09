@@ -3,6 +3,7 @@ app [Session, bot!, session_event!, session_new!, step!] { pf: platform "platfor
 import pf.Io
 import Lockstep
 import Physics
+import Settings
 
 # Exchange buffer slots, shared with web/core-wasm.mjs:
 #   0 tick, 1 north score, 2 south score,
