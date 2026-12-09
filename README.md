@@ -8,8 +8,10 @@ Heuristic Intelligence, or pair two devices by scanning each other's QR codes,
 and the match runs directly between them.
 
 **Play it at <https://pmarreck.github.io/air_hockey/>.** On an iPhone, open it in
-Safari and choose **Share → Add to Home Screen** to install it; the installed
-game plays practice offline and updates itself from its menu.
+Safari and choose **Share → Add to Home Screen** to install it. On Android,
+choose **Install** in the game's menu, or open the browser's menu and choose
+**Install app** or **Add to Home screen**. The installed game plays practice
+offline and updates itself from its menu.
 
 ## Playing
 

@@ -134,7 +134,7 @@ Lobby :: [].{
 				),
 				p(
 					[id("install-note"), hidden(!shows(InstallNote))],
-					[text("On iPhone, open this page in Safari and choose Share → Add to Home Screen. Then open Air Hockey and paste this invite under Join if it opens in Safari again.")],
+					[text("On iPhone, open this page in Safari and choose Share → Add to Home Screen. On Android, open the browser's menu and choose Install app or Add to Home screen. Then open Air Hockey and paste this invite under Join if it opens in the browser again.")],
 				),
 			],
 		)
