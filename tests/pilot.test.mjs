@@ -120,7 +120,8 @@ test('fast shots score once only through the mouth, while a near-post shot defle
   assert.deepEqual(opposite.score,[1,0]);
   const won=advance({...newMatch(),score:[6,2],puck:[.61,2.24,0,16,0]},4);
   assert.deepEqual(won.score,[7,2]);
-  assert.deepEqual(advance(won,30),won);
+  // A won match stands still while its clock runs on.
+  assert.deepEqual(advance(won,30),{...won,tick:won.tick+30});
 });
 
 test('the packaged server serves the site with its content types, and no pairing service',async t=>{

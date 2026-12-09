@@ -127,11 +127,13 @@ Physics :: [].{
 	finished : State -> Bool
 	finished = |state| state.north_score >= state.world.won_at or state.south_score >= state.world.won_at
 
-	## Advance one tick with the two mallet targets.
+	## Advance one tick with the two mallet targets. A finished match stands
+	## still, but its clock runs on, so a lockstep session can confirm the
+	## ticks after it.
 	step! : State, Target, Target => State
 	step! = |state, north_target, south_target| {
 		if finished(state) {
-			return state
+			return { ..state, tick: state.tick + 1 }
 		}
 		# The blower spins up while the switches agree and down while they
 		# do not, taking a second either way.

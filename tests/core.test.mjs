@@ -10,7 +10,7 @@ import {test} from 'node:test';
 import {fixture, replay} from './replay.mjs';
 import {load, newCore, tableOf} from './site.mjs';
 
-const [{digest}] = await Promise.all(['protocol.mjs'].map(load));
+const [{digest}, {finished}] = await Promise.all(['protocol.mjs', 'match.mjs'].map(load));
 const roc = newCore(), newMatch = settings => roc.newMatch(settings), TABLE = tableOf(roc.newMatch().world);
 const recorded = name => readFile(new URL(name, import.meta.url), 'utf8').then(JSON.parse);
 
@@ -43,9 +43,20 @@ test('the Roc core reproduces the recorded replay checkpoints', () => {
 // dense replays fail a one-ulp collision change or a naive hypot.
 const dense = await recorded('replay-dense-v3.json');
 
+// The dense replay's match is won during its last span. It was recorded when
+// a finished match's clock stood still, as it no longer does (a lockstep
+// session froze on that tick), so its last checkpoint holds the tick the
+// match was won on: the final state must match it in everything but the
+// tick, which has run on to the span's end.
 test('the Roc core reproduces the dense collision replay', () => {
   assert.equal(dense.checkpoints.length, dense.spans.length + 1);
-  assert.deepEqual(replay(roc, newMatch(), digest, dense), dense.checkpoints);
+  const played = replay(roc, newMatch(), digest, {spans: dense.spans.slice(0, -1)});
+  assert.deepEqual(played, dense.checkpoints.slice(0, -1));
+  let state = {...newMatch(), tick: 0};
+  for (const {ticks, targets} of dense.spans) for (let n = 0; n < ticks; n++) state = roc.step(state, targets);
+  const [wonOn, recorded] = dense.checkpoints.at(-1), last = dense.spans.at(-1).ticks;
+  assert.ok(finished(state) && state.tick > wonOn && state.tick === played.at(-1)[0] + last, `ended at tick ${state.tick}`);
+  assert.equal(digest({...state, tick: wonOn}), recorded);
 });
 
 // Recorded by scripts/record-dense-replay.mjs in its lift mode: paddles lift,
@@ -98,9 +109,12 @@ test('two instances of the core play the same random game, lifting included, and
   }
 });
 
-test('the Roc core keeps a finished match and an unchanged score array as they were', () => {
+// A finished match stands still, but its clock runs on: the lockstep session
+// confirms one tick after another, and a tick that never came would hold it
+// on the same one forever.
+test('the Roc core keeps a finished match as it was, ticking on, and an unchanged score array', () => {
   const done = {...newMatch(), score: [7, 3]};
-  assert.deepEqual(roc.step(done, done.mallets), done);
+  assert.deepEqual(roc.step(done, done.mallets), {...done, tick: done.tick + 1});
   const state = newMatch();
   assert.equal(roc.step(state, state.mallets).score, state.score);
 });

@@ -195,6 +195,19 @@ test('a corrupted guest is caught by checksum and repaired from the host snapsho
   assert.equal(run.shown[1][ticks].desync, false);
 });
 
+// Regression: a session froze once its match was over, stepping the same
+// finished tick forever.
+test('a session goes on confirming ticks after its match is over', () => {
+  const session = newCore().startSession({side: 1, delay: 1, freeze: 4, window: 36});
+  for (let tick = 1; tick <= 10; tick++) session.schedule(tick, quantize([.61, 2]));
+  session.receive({ack: 0, first: 1, inputs: Array(12).fill(quantize([.61, .34])), check: [0, 0]});
+  const over = session.snapshot();
+  over.state.score = [7, 0];
+  session.restore(over);
+  const shown = session.frame(5);
+  assert.deepEqual([shown.state.tick, shown.state.score, shown.status], [5, [7, 0], 'live']);
+});
+
 test('acknowledgments keep each packet to the unacknowledged inputs', () => {
   const run = play({ticks: 400, network: steady(3)});
   for (const side of [0, 1]) {
