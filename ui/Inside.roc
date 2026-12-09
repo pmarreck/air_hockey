@@ -2,11 +2,12 @@
 ## settings as sliders. In practice the player changes them, and in a match
 ## with a friend the host does, only between games; a connected guest sees
 ## the host's and cannot change them. A change goes to web/app.mjs, which
-## keeps it on the device and uses it for the next match.
+## keeps it on the device and uses it for the next match. Opened mid-game,
+## the table pauses, and either player can end the game there.
 import pf.Effect
 import pf.Wire
 import html.Html exposing [button, div, element, header, input, label, p, section, span, text]
-import html.Attribute exposing [aria, attribute, class, disabled, for_, id, max, min, on_click, on_input, step, type, value]
+import html.Attribute exposing [aria, attribute, class, disabled, for_, hidden, id, max, min, on_click, on_input, step, type, value]
 import Commands
 import Play
 import Settings
@@ -15,16 +16,22 @@ import State
 Inside :: [].{
 
 	## What the back of the table sends.
-	Messages(msg) : { close : msg, reset : msg, changed : U64, Str -> msg }
+	Messages(msg) : { close : msg, reset : msg, end : msg, changed : U64, Str -> msg }
 
-	## Look inside opens, only between games, or closes. The page follows
-	## `inside` from app.roc's update (see Commands.inside).
+	## Look inside opens, pausing a game in play for both players, or closes.
+	## The page follows `inside` from app.roc's update (see Commands.inside).
 	toggle : State.Model, Bool -> (State.Model, List(Effect.Effect(msg)))
-	toggle = |model, open| ({ ..model, inside: open and Play.between_games(model) }, [])
+	toggle = |model, open|
+		if open {
+			(held, effects) = Play.hold(model)
+			({ ..held, inside: Bool.True }, effects)
+		} else {
+			({ ..model, inside: Bool.False }, [])
+		}
 
-	## Once a game is under way the back of the table closes.
+	## Once play goes on the back of the table closes.
 	follow : State.Model -> State.Model
-	follow = |model| { ..model, inside: model.inside and Play.between_games(model) }
+	follow = |model| { ..model, inside: model.inside and !Play.in_play(model) }
 
 	## The slider for the field at `index` moved to `entry`.
 	change : State.Model, U64, Str -> (State.Model, List(Effect.Effect(msg)))
@@ -49,12 +56,15 @@ Inside :: [].{
 			Host(values) => values
 		}
 
-	## The line above the sliders: whose table it is, or, for a host who can
-	## change it, that a change waits for their next game.
+	## The line above the sliders: whose table it is, that it changes once the
+	## game under way ends, or, for a host who can change it, that a change
+	## waits for their next game.
 	note : State.Model -> Str
 	note = |model|
 		if model.table != Own {
 			"The host set up this table."
+		} else if !Play.between_games(model) {
+			"End this game to change the table."
 		} else if model.mode == Hosting and Play.can_edit(model) {
 			"Changes apply to your next game."
 		} else {
@@ -76,8 +86,8 @@ Inside :: [].{
 		}
 
 	## The underside of the table: a slider for each setting, grouped, and
-	## buttons back to the table and to the defaults. The page lays it over
-	## the table and turns the two over together.
+	## buttons back to the table, to the defaults and, mid-game, to end the
+	## game. The page lays it over the table and turns the two over together.
 	view : State.Model, Messages(msg) -> Html(msg)
 	view = |model, on| {
 		values = shown(model)
@@ -122,6 +132,7 @@ Inside :: [].{
 						element("h2", [], [text("Under the table")]),
 						button([id("inside-back"), type("button"), on_click(on.close)], [text("Back to the table")]),
 						button([id("inside-reset"), type("button"), disabled(!editable), on_click(on.reset)], [text("Reset to defaults")]),
+						button([id("inside-end"), type("button"), hidden(Play.between_games(model)), on_click(on.end)], [text("End this game")]),
 					],
 				),
 			].concat(noted).concat($rows),
@@ -184,11 +195,11 @@ listed = |values| {
 }
 
 expect {
-	# It opens between games: in practice before the tap starts play, and
-	# again once the match is over; not while it is played.
+	# It opens any time. Opened while a game is played, it pauses the game,
+	# for both players, as Pause does, and the settings stay as they are.
 	(inside, effects) = Inside.toggle(opened, Bool.True)
-	(refused, none) = Inside.toggle(playing, Bool.True)
-	inside.inside and effects.len() == 0 and !refused.inside and none.len() == 0 and Play.between_games(over) and Play.can_edit(over)
+	(held, paused) = Inside.toggle(playing, Bool.True)
+	inside.inside and effects.len() == 0 and held.inside and held.paused and ids(paused) == ["air/pause"] and !Play.can_edit(held) and Play.can_edit(over)
 }
 
 expect {
@@ -225,8 +236,8 @@ expect {
 }
 
 expect {
-	# Once a game is under way the back of the table closes.
-	Inside.follow({ ..opened, inside: Bool.True }).inside and !Inside.follow({ ..playing, inside: Bool.True }).inside
+	# Once play goes on the back of the table closes; paused, it stays.
+	Inside.follow({ ..opened, inside: Bool.True }).inside and !Inside.follow({ ..playing, inside: Bool.True }).inside and Inside.follow({ ..playing, paused: Bool.True, inside: Bool.True }).inside
 }
 
 expect {
@@ -255,9 +266,10 @@ expect {
 
 expect {
 	# A host whose friend left mid-match, or whose game is over, changes the
-	# table for their next game, and is told so; a guest sees whose it is.
+	# table for their next game, and is told so; a guest sees whose it is;
+	# and mid-game, the table changes once the game ends.
 	hosting = { ..playing, mode: Hosting, connected: Bool.True }
 	left = { ..hosting, connected: Bool.False }
 	guest = { ..playing, mode: Guest, connected: Bool.False, table: Host(Settings.defaults) }
-	Inside.note(hosting) == "" and Inside.note(left) == "Changes apply to your next game." and Inside.note({ ..hosting, over: Bool.True }) == "Changes apply to your next game." and Inside.note(guest) == "The host set up this table." and Inside.note(opened) == ""
+	Inside.note(hosting) == "End this game to change the table." and Inside.note(playing) == "End this game to change the table." and Inside.note(left) == "Changes apply to your next game." and Inside.note({ ..hosting, over: Bool.True }) == "Changes apply to your next game." and Inside.note(guest) == "The host set up this table." and Inside.note(opened) == ""
 }

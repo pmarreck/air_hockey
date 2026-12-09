@@ -1,6 +1,6 @@
-## The controls that act on a match in play: pausing, the air switch, the
-## help card and the scoreboard's note. app.roc routes their messages and
-## events here; web/app.mjs carries out the effects.
+## The controls that act on a match: pausing, the air switch, ending it,
+## playing again, the help card and the scoreboard's note. app.roc routes
+## their messages and events here; web/app.mjs carries out the effects.
 import pf.Effect
 import pf.Wire
 import State
@@ -36,15 +36,44 @@ Play :: [].{
 	pause : State.Model -> (State.Model, List(Effect.Effect(msg)))
 	pause = |model| (pausing(model, !model.paused, paused_note), [paused(!model.paused)])
 
+	## Something this player opened over the table pauses a game in play, for
+	## both players, as Pause does.
+	hold : State.Model -> (State.Model, List(Effect.Effect(msg)))
+	hold = |model| if (in_play(model)) (pausing(model, Bool.True, paused_note), [paused(Bool.True)]) else (model, [])
+
 	## The help card opens or closes. Reading it pauses practice, so “HI”
 	## does not score meanwhile.
 	help : State.Model, Bool -> (State.Model, List(Effect.Effect(msg)))
 	help = |model, open|
-		if open and model.mode == Practice and in_play(model) {
-			({ ..pausing(model, Bool.True, paused_note), help: Bool.True }, [paused(Bool.True)])
+		if open and model.mode == Practice {
+			(held, effects) = hold(model)
+			({ ..held, help: Bool.True }, effects)
 		} else {
 			({ ..model, help: open }, [])
 		}
+
+	## This player ends a game with a friend under way, for both of them.
+	## Practice ends through app.roc's `practice`.
+	end : State.Model -> (State.Model, List(Effect.Effect(msg)))
+	end = |model| if (between_games(model)) (model, []) else (ended(model, "You"), [Effect.send("air/end", [])])
+
+	## A game with a friend ended early, by `who`: 0 to 0, between games, the
+	## air on, until the host plays again.
+	ended : State.Model, Str -> State.Model
+	ended = |model, who| {
+		next = if (model.mode == Hosting) "Play again when you are ready." else "Waiting for the host to play again."
+		{ ..model, red: 0, blue: 0, over: Bool.True, paused: Bool.False, note: Bool.False, air: Bool.True, air_flipped: Bool.False, status: "${who} ended the game. ${next}" }
+	}
+
+	## Whether this player can play again: the host, once a game with a
+	## friend still connected is over.
+	can_play_again : State.Model -> Bool
+	can_play_again = |model| model.mode == Hosting and model.connected and model.over
+
+	## The host starts the next game on the same link, with their table as it
+	## is now.
+	again : State.Model -> (State.Model, List(Effect.Effect(msg)))
+	again = |model| if (can_play_again(model)) ({ ..model, status: "Starting the next game…" }, [Effect.send("air/again", [])]) else (model, [])
 
 	## The scoreboard's note opens only outside of play.
 	note : State.Model, Bool -> State.Model
@@ -73,3 +102,35 @@ paused_note = "Paused. Play on when you are ready."
 
 paused : Bool -> Effect.Effect(msg)
 paused = |on| Effect.send("air/pause", Wire.writer({}).bool(on).done())
+
+friend : State.Model
+friend = { ..State.initial("0\no\nu"), mode: Hosting, loaded: Bool.True, connected: Bool.True, paused: Bool.False, red: 3, blue: 2 }
+
+ids : List(Effect.Effect(State.Msg)) -> List(Str)
+ids = |effects| effects.map(|effect| Effect.identity(effect).id)
+
+expect {
+	# Either player ends a game with a friend under way, for both: 0 to 0,
+	# between games, with the air on, and the host can play again.
+	(ended, effects) = Play.end({ ..friend, air: Bool.False })
+	guest = Play.ended({ ..friend, mode: Guest }, "The other player")
+	ended.over and ended.red == 0 and ended.blue == 0 and ended.air and !ended.paused and Play.between_games(ended) and Play.can_play_again(ended) and ids(effects) == ["air/end"] and ended.status == "You ended the game. Play again when you are ready." and guest.status == "The other player ended the game. Waiting for the host to play again." and !Play.can_play_again(guest)
+}
+
+expect {
+	# Between games there is nothing to end.
+	over = { ..friend, over: Bool.True }
+	left = { ..friend, connected: Bool.False }
+	(same, none) = Play.end(over)
+	(gone, nothing) = Play.end(left)
+	same == over and none.len() == 0 and gone == left and nothing.len() == 0
+}
+
+expect {
+	# Only the host plays again, once a game with a friend still connected is over.
+	(starting, again) = Play.again({ ..friend, over: Bool.True })
+	(_, guest) = Play.again({ ..friend, mode: Guest, over: Bool.True })
+	(_, playing) = Play.again(friend)
+	(_, left) = Play.again({ ..friend, over: Bool.True, connected: Bool.False })
+	ids(again) == ["air/again"] and starting.status == "Starting the next game…" and guest.len() == 0 and playing.len() == 0 and left.len() == 0
+}

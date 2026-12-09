@@ -192,6 +192,16 @@ Each part can be replaced separately, including by a Roc implementation:
   connection uses a fresh invite.
 - Checksums from before a repair are ignored on both sides, so a mismatch
   reported in flight does not trigger a second repair.
+- Either player can end the match under way for both with an `end` control
+  message, and the host can then start the next one on the same channels
+  with another `start`, carrying its current table. Matches are numbered:
+  `start`, `end`, `pause` and every input packet carry the number, and each
+  peer drops what arrives for another match than its own. Without the
+  number, the last match's input packets still in flight would land in the
+  next one; one that acknowledges ticks the new match has not reached makes
+  the sender prune inputs the other side never got, and the match stalls.
+  Each match starts a fresh timeline, unpaused, at a delay from the latest
+  round trips.
 - Tests: `tests/lockstep.test.mjs` (two cores over a seeded lossy,
   duplicating, reordering network against a straight replay; prediction
   equals the later confirmed state; delay changes at different ticks on
@@ -199,6 +209,7 @@ Each part can be replaced separately, including by a Roc implementation:
   and repaired; acknowledgment pruning), `tests/lockstep-link.test.mjs`
   (packet codec, latency percentile and delay, version refusal, two links on
   a fake clock including repair, a paused peer, delay changes as latency
-  rises and falls, heavy jitter without slowdown and a late-starting guest
-  catching up) and the Chromium check
+  rises and falls, heavy jitter without slowdown, a late-starting guest
+  catching up, ending a match and playing again, and an end, a pause and a
+  packet from the last match arriving in the next) and the Chromium check
   (two tabs over WebRTC with injected delay, jitter and 10 % input loss).

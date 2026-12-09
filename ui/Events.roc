@@ -38,6 +38,9 @@ Events :: [].{
 		## The host's table settings, which this guest plays, in the order of
 		## Settings.fields.
 		Hosted(List(I64)),
+
+		## The other player ended the match under way.
+		Ended,
 	]
 
 	## Where a check for a newer build stands. `Ready` means a new build has
@@ -101,6 +104,7 @@ Events :: [].{
 				}
 				Ok(Hosted($list))
 			}
+			20 => Ok(Ended)
 			_ => Err(UnknownEvent)
 		}
 	}

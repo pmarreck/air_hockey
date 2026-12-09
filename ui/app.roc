@@ -72,6 +72,8 @@ change = |model, msg|
 		SettingChanged(index, entry) => Inside.change(model, index, entry)
 		SettingsReset => Inside.reset(model)
 		PauseClicked => Play.pause(menu_closed(model))
+		EndClicked => if (model.mode == Practice and !Play.between_games(model)) practice(model) else Play.end(model)
+		AgainClicked => Play.again(menu_closed(model))
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [])
 		InstallClicked => install(menu_closed(model))
@@ -148,6 +150,7 @@ apply = |model, event|
 			}
 
 		Paused(on) => (Play.pausing(model, on, "The other player paused the match."), [])
+		Ended => (if (model.connected) Play.ended(model, "The other player") else model, [])
 		Air(on) => (Play.aired(model, on), [])
 		Hosted(list) => ({ ..model, table: Host(Settings.from_list(list)) }, [])
 		Replied(url, qr) =>
@@ -158,7 +161,9 @@ apply = |model, event|
 			}
 
 		Scanned(code) => submit({ ..model, scanning: Bool.False }, code)
-		Started => ({ ..model, connected: Bool.True, scanning: Bool.False, note: Bool.False, status: "Connected · ${helps}", lobby: { ..model.lobby, open: Bool.False } }, [])
+		# Each match with a friend, the first or the next, starts 0 to 0 and
+		# in play.
+		Started => ({ ..model, connected: Bool.True, scanning: Bool.False, note: Bool.False, red: 0, blue: 0, over: Bool.False, paused: Bool.False, air: Bool.True, air_flipped: Bool.False, status: "Connected · ${helps}", lobby: { ..model.lobby, open: Bool.False } }, [])
 		Route(local, remote) =>
 			if model.connected {
 				routed = { ..model, route: "${local}/${remote}" }
@@ -297,10 +302,10 @@ view = |model| {
 					idle,
 					menu_open: model.menu_open,
 					practice: model.mode == Practice,
-					playing: if (model.mode == Practice) !idle else model.connected,
+					playing: (if (model.mode == Practice) !idle else model.connected) and !model.over,
 					paused: model.paused,
 					in_play: Play.in_play(model),
-					between: Play.between_games(model),
+					again: Play.can_play_again(model),
 					air: model.air,
 					level: model.level,
 					sound: model.sound,
@@ -312,6 +317,7 @@ view = |model| {
 				{
 					menu: MenuClicked,
 					pause: PauseClicked,
+					again: AgainClicked,
 					air: AirClicked,
 					practice: PracticeClicked,
 					level: |level| LevelChosen(level),
@@ -329,7 +335,7 @@ view = |model| {
 			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, guest: model.mode == Guest, opens: !Play.in_play(model) }, NoteToggled(Bool.True)),
 			Scoreboard.note(model.note, NoteToggled(Bool.False)),
 			Help.view(model.help, HelpToggled(Bool.False)),
-			Inside.view(model, { close: InsideToggled(Bool.False), reset: SettingsReset, changed: |index, entry| SettingChanged(index, entry) }),
+			Inside.view(model, { close: InsideToggled(Bool.False), reset: SettingsReset, end: EndClicked, changed: |index, entry| SettingChanged(index, entry) }),
 			footer([], [span([class("indicator"), aria("hidden", "true")], []), span(status_attributes, [text(model.status)])]),
 			lobby_view(model),
 		],
@@ -593,6 +599,24 @@ expect {
 	playing = update(update(fresh("0\no\nu\nr\nhard\n1\n0\n3,abc,250"), event(ready)).0, event(played)).0
 	practiced = update(playing, PracticeClicked).0
 	practiced.fresh and practiced.paused and practiced.status == waiting_to_play and practiced.settings.paddle_mm == 250
+}
+
+expect {
+	# Ending practice mid-game sets up a fresh match waiting for the tap; the
+	# back of the table stays open, now to change it.
+	inside = update(update(update(fresh("0\no\nu"), event(ready)).0, event(played)).0, InsideToggled(Bool.True)).0
+	(ended, effects) = update(inside, EndClicked)
+	inside.paused and ended.inside and ended.fresh and ended.status == waiting_to_play and effect_ids(effects) == ["air/play"] and Play.can_edit(ended)
+}
+
+expect {
+	# The other player ended the match; the host plays again, and the next
+	# match, reported started, is 0 to 0 and in play with the air on.
+	host = { ..fresh("0\no\nu"), mode: Hosting, loaded: Bool.True, connected: Bool.True, paused: Bool.False, red: 4 }
+	ended = update(host, event(Wire.writer({}).u8(20).done())).0
+	(_, effects) = update(ended, AgainClicked)
+	next = update({ ..ended, red: 7, air: Bool.False }, event(Wire.writer({}).u8(5).done())).0
+	ended.over and ended.red == 0 and ended.status == "The other player ended the game. Play again when you are ready." and effect_ids(effects) == ["air/again"] and !next.over and !next.paused and next.air and next.red == 0 and Play.in_play(next)
 }
 
 expect {

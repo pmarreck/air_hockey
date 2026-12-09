@@ -9,7 +9,7 @@ import {dialect} from './protocol.mjs';
 
 export const TICK_MS = 1000 / 120;
 export const FREEZE = 4, WINDOW = 36;
-const PINGS = 6, HEADER = 9, MAX_INPUTS = 64;
+const PINGS = 6, HEADER = 10, MAX_INPUTS = 64;
 // The host changes the delay after its recommendation has differed this long,
 // effective this many ticks past the current delay, so it does not flutter.
 const SETTLE_MS = 2000, NOTICE_TICKS = 12, ESTIMATE_MS = 250;
@@ -41,11 +41,12 @@ export function latency(spanMs = 5000) {
 export const delayFor = oneWayMs => Math.min(12, Math.max(1, Math.ceil(oneWayMs / TICK_MS) + 1));
 
 // [ack, first, count, check tick, check digest, tick, sent, echo, held,
-//  x, y, flags, ...]: each input is a target in tenths of a millimeter and
-// its flags, 1 while the paddle is lifted plus 2 while the air switch is set.
+//  match, x, y, flags, ...]: `match` numbers the match the inputs are for,
+// and each input is a target in tenths of a millimeter and its flags, 1
+// while the paddle is lifted plus 2 while the air switch is set.
 export function encodePacket(p) {
   const values = new Float64Array(HEADER + 3 * p.inputs.length);
-  values.set([p.ack, p.first, p.inputs.length, p.check[0], p.check[1], p.tick, p.sent, p.echo, p.held]);
+  values.set([p.ack, p.first, p.inputs.length, p.check[0], p.check[1], p.tick, p.sent, p.echo, p.held, p.match]);
   p.inputs.forEach((input, i) => values.set(input, HEADER + 3 * i));
   return values.buffer;
 }
@@ -56,7 +57,7 @@ export function decodePacket(buffer) {
   if (!(buffer instanceof ArrayBuffer) || buffer.byteLength % 8 || buffer.byteLength < HEADER * 8) return null;
   const v = new Float64Array(buffer), count = v[2];
   if (!whole(count, MAX_INPUTS) || v.length !== HEADER + 3 * count) return null;
-  if (![v[0], v[1], v[3], v[5]].every(n => whole(n, 2 ** 40)) || !whole(v[4], 0xffffffff)) return null;
+  if (![v[0], v[1], v[3], v[5], v[9]].every(n => whole(n, 2 ** 40)) || !whole(v[4], 0xffffffff)) return null;
   if (![v[6], v[7], v[8]].every(Number.isFinite)) return null;
   const inputs = [];
   for (let i = 0; i < count; i++) {
@@ -64,7 +65,7 @@ export function decodePacket(buffer) {
     if (!whole(x, X_LIMIT) || !whole(y, Y_LIMIT) || !whole(flags, 3)) return null;
     inputs.push([x, y, flags]);
   }
-  return {ack: v[0], first: v[1], inputs, check: [v[3], v[4]], tick: v[5], sent: v[6], echo: v[7], held: v[8]};
+  return {ack: v[0], first: v[1], inputs, check: [v[3], v[4]], tick: v[5], sent: v[6], echo: v[7], held: v[8], match: v[9]};
 }
 
 // The table's settings the host sends: whole numbers, at most 64 of them. The
@@ -88,19 +89,24 @@ const validSnapshot = s => s && Array.isArray(s.state?.puck) && s.state.puck.len
 // `onPaused(paused)` hears the other player pause or resume the match. The
 // host plays its `settings`, the table's, and sends them to the guest;
 // `onStarted({delay, settings})` tells each side which settings it plays.
-export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted, onPaused, settings = []}) {
+// Either player can end the match for both, and `onEnded()` hears the other
+// one do it; the host then plays again on the same link. Matches are
+// numbered, and whatever arrives for another match than this one is dropped.
+export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted, onPaused, onEnded, settings = []}) {
   const side = role === 'host' ? 1 : 0, rtt = latency();
   let session = null, delay = 0, tick = 0, debt = 0, last = 0, aimed = null;
   let echo = 0, echoAt = 0, sentAt = -Infinity, holdUntil = 0, pings = 0, shown = null;
-  let repairAsked = -Infinity, compatible = false, mismatch = null, world = null;
+  let repairAsked = -Infinity, compatible = false, mismatch = null, world = null, match = 0;
   // Whether the match is paused, and the number of the last pause or resume
   // either side made.
   let paused = false, pauseSeq = 0;
   const pause = on => { paused = on; if (!on) { last = now(); debt = 0; } };
   let pending = null, differentSince = null, estimateAt = 0, lead = 0, leads = [];
 
-  function start(chosen, table) {
-    delay = chosen;
+  // Each match starts with a fresh timeline, unpaused.
+  function start(chosen, table, number) {
+    match = number; delay = chosen; tick = 0; debt = 0; shown = null; repairAsked = -Infinity; paused = false;
+    pending = null; differentSince = null; estimateAt = 0; lead = 0; leads = [];
     const first = core.newMatch(table);
     // A repair keeps this table: same-build peers hold the same world.
     world = first.world;
@@ -111,12 +117,20 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
     onStarted?.({delay, settings: table});
   }
   const ping = () => sendControl({type: 'ping', at: now()});
+  // The host starts the next match with `table`, at the delay the latest
+  // round trips recommend.
+  function next(table) {
+    const chosen = delayFor(rtt.oneWay(.95));
+    sendControl({type: 'start', delay: chosen, settings: table, match: match + 1});
+    start(chosen, table, match + 1);
+  }
 
   return {
     get started() { return session !== null; },
     get delay() { return delay; },
     get pendingDelay() { return pending; },
     get tick() { return tick; },
+    get match() { return match; },
     open() { sendControl({type: 'hello', version: dialect, build: build.revision}); },
     // The two builds, {ours, theirs}, once the other side's hello shows it
     // runs a different one; theirs is null for a build too old to say.
@@ -128,7 +142,20 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
     setPaused(on) {
       pauseSeq++;
       pause(on);
-      sendControl({type: 'pause', paused: on, seq: pauseSeq});
+      sendControl({type: 'pause', paused: on, seq: pauseSeq, match});
+    },
+    // End the match under way, for both players. Returns whether there was one.
+    end() {
+      if (!session) return false;
+      sendControl({type: 'end', match});
+      session = null;
+      return true;
+    },
+    // The host plays again, on `table`, once a match has been played.
+    again(table) {
+      if (role !== 'host' || !match) return false;
+      next(table);
+      return true;
     },
     aim(target) { aimed = quantize(target); },
     // Returns false when the other side is incompatible or broke the protocol.
@@ -144,23 +171,21 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
       } else if (!compatible) {
         return false;
       } else if (message.type === 'pause' && typeof message.paused === 'boolean' && whole(message.seq, 2 ** 40)) {
-        if (message.seq > pauseSeq || (message.seq === pauseSeq && role === 'guest')) {
+        if (session && message.match === match && (message.seq > pauseSeq || (message.seq === pauseSeq && role === 'guest'))) {
           pauseSeq = message.seq;
           if (paused !== message.paused) { pause(message.paused); onPaused?.(message.paused); }
         }
       } else if (message.type === 'ping' && Number.isFinite(message.at)) {
         sendControl({type: 'pong', at: message.at});
-      } else if (message.type === 'pong' && role === 'host' && !session && Number.isFinite(message.at)) {
+      } else if (message.type === 'pong' && role === 'host' && pings < PINGS && Number.isFinite(message.at)) {
         rtt.add(t - message.at, t);
         if (++pings < PINGS) ping();
-        else {
-          const chosen = delayFor(rtt.oneWay(.95));
-          sendControl({type: 'start', delay: chosen, settings});
-          start(chosen, settings);
-        }
-      } else if (message.type === 'start' && role === 'guest' && !session) {
-        if (!whole(message.delay, 12) || message.delay < 1 || !validSettings(message.settings)) return false;
-        start(message.delay, message.settings);
+        else next(settings);
+      } else if (message.type === 'start' && role === 'guest') {
+        if (!whole(message.delay, 12) || message.delay < 1 || !validSettings(message.settings) || !whole(message.match, 2 ** 40)) return false;
+        if (message.match > match) start(message.delay, message.settings, message.match);
+      } else if (message.type === 'end') {
+        if (session && message.match === match) { session = null; onEnded?.(); }
       } else if (message.type === 'delay' && role === 'guest' && session) {
         if (!whole(message.delay, 12) || message.delay < 1 || !whole(message.from, 2 ** 40)) return false;
         pending = {delay: message.delay, from: message.from};
@@ -179,7 +204,7 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
       const t = now();
       if (packet.echo > 0) rtt.add(t - packet.echo - packet.held, t);
       echo = packet.sent; echoAt = t;
-      if (session) {
+      if (session && packet.match === match) {
         // How far this timeline is past the tick the packet was sent at,
         // including the packet's time in transit.
         leads.push({at: t, ticks: tick + (debt + t - last) / TICK_MS - packet.tick});
@@ -242,7 +267,7 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
       shown = {...session.frame(tick), advanced};
       if (advanced || t - sentAt >= 33) {
         const packet = session.outgoing();
-        sendInput(encodePacket({...packet, tick, sent: t, echo, held: echo ? t - echoAt : 0}));
+        sendInput(encodePacket({...packet, tick, sent: t, echo, held: echo ? t - echoAt : 0, match}));
         sentAt = t;
       }
       if (shown.desync && role === 'guest' && t - repairAsked > 1000) {

@@ -91,6 +91,14 @@ function followAir() {
   if (on!==airOn) { airOn=on; ui?.air(on); }
 }
 let physics, rocModules;
+// A match with a friend starts, or ends early: either way the table shows a
+// fresh one on that match's settings, `played`, 0 to 0, unpaused, with both
+// air switches set back.
+let played=[];
+function freshMatch(settings) {
+  played=settings; state=physics.newMatch(settings); paused=false; waiting=false;
+  airSwitch=0; airOn=true; airLevel=1; input=paced=state.mallets[side];
+}
 let last=performance.now(), debt=0;
 
 const scored=()=>ui?.score(state.score,finished(state));
@@ -142,7 +150,8 @@ function configureChannels({control,inputs},role) {
   link=lockstepLink({role,core:createCore(core,coreMath),now:()=>performance.now(),sendControl,sendInput,onState,
     settings:role==='host'?tableSettings:[],
     onPaused:on=>{paused=on;ui.paused(on);},
-    onStarted:({settings})=>{ready=true; if (role==='guest') ui.matchSettings(settings); connected();}});
+    onEnded:()=>{freshMatch(played); ui.ended();},
+    onStarted:({settings})=>{freshMatch(settings); ready=true; if (role==='guest') ui.matchSettings(settings); connected();}});
   const ownLink=link;
   control.addEventListener('message',event=>{
     if (link!==ownLink) return;
@@ -282,6 +291,10 @@ const handlers={
     try { localStorage.setItem(SETTINGS_KEY,JSON.stringify(list)); } catch {}
     if (mode==='practice') reset('practice');
   },
+  // This player ends the match with a friend, for both; the host plays the
+  // next on the same link, with this device's settings as they are now.
+  end() { if (link?.end()) freshMatch(played); },
+  again() { if (mode==='host') link?.again(tableSettings); },
   // The table turns over to show its settings, or back; the page's CSS turns it.
   inside(open) {
     document.documentElement.dataset.inside=open?'open':'closed';

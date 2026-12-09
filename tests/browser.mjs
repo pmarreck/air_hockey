@@ -112,13 +112,16 @@ try {
   await Promise.all([host.wait("document.getElementById('status').textContent.startsWith('Connected')",'host connection'),
     guest.wait("document.getElementById('status').textContent.startsWith('Connected')",'guest connection')]);
   await host.wait("document.getElementById('status').dataset.route==='host/host'",'direct ICE pair');
+  // The guest's input packets carry its touch: targets other than its start,
+  // in tenths of a millimeter, after the ten header values.
+  const touched=`window.wire.some(p=>p.type==='input'&&p.values.slice(10).some((v,i)=>i%3<2&&v!==(i%3?3400:6100)))`;
+  await guest.wait(`window.wire.some(p=>p.type==='input'&&p.values.length>10)`,'guest inputs');
+  assert.equal(await guest.evaluate(touched),false,'no touch yet');
   const box=await guest.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
   await guest.cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.left+box.width*.36,y:box.top+box.height*.8}]});
   await guest.cdp('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:box.left+box.width*.57,y:box.top+box.height*.69}]});
   await guest.cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  // The guest's input packets carry its touch: targets other than its start, in
-  // tenths of a millimeter, after the nine header values.
-  await guest.wait(`window.wire.some(p=>p.type==='input'&&p.values.slice(9).some((v,i)=>v!==(i%2?3400:6100)))`,'guest touch inputs');
+  await guest.wait(touched,'guest touch inputs');
   // Chrome only animates the foreground tab; the lockstep pump runs on a timer.
   await host.cdp('Page.bringToFront');
   const started=await host.evaluate(`window.wire.find(p=>p.type==='start')`);
@@ -127,8 +130,8 @@ try {
   assert.equal(started.settings[0],21,'the host sends its settings: '+JSON.stringify(started.settings));
   await guest.wait("(s=>s.value==='21'&&s.disabled)(document.getElementById('setting-winning_score'))",'the guest sees the host\'s table, read-only');
   assert.equal(await guest.evaluate("JSON.parse(localStorage.getItem('air-hockey-settings'))[0]"),7,'the guest keeps its own settings, first to 7');
-  for (const page of [host,guest]) assert.equal(await page.evaluate("document.getElementById('look-inside').disabled"),true,'no looking inside mid-game');
-  const checks=page=>page.evaluate(`Object.fromEntries(window.wire.filter(p=>p.type==='input'&&p.values[3]>0).map(p=>[p.values[3],p.values[4]]))`);
+  // Each match's checksums, by tick: the tenth header value numbers the match.
+  const checks=(page,match=1)=>page.evaluate(`Object.fromEntries(window.wire.filter(p=>p.type==='input'&&p.values[9]===${match}&&p.values[3]>0).map(p=>[p.values[3],p.values[4]]))`);
   await host.wait(`window.wire.some(p=>p.type==='input'&&p.values[3]>=120)`,'host checksum checkpoints');
   await guest.wait(`window.wire.some(p=>p.type==='input'&&p.values[3]>=120)`,'guest checksum checkpoints');
   const [hostChecks,guestChecks]=[await checks(host),await checks(guest)];
@@ -162,6 +165,26 @@ try {
   await guest.evaluate("document.getElementById('air').click()");
   await host.wait(`${airOn}==='true' && statuses.includes('The other player turned the air back on.')`,'the host hears the air come back');
   await guest.wait(`${airOn}==='true'`,'the guest sees the air come back');
+  // Either player looks inside mid-game, which pauses the match for both,
+  // and can end it there, for both. The host changes the table and plays
+  // again on the same link, and the guest plays the new table.
+  await guest.evaluate("document.getElementById('look-inside').click()");
+  await host.wait("document.getElementById('status').textContent==='The other player paused the match.'",'looking inside pauses the match for both');
+  await guest.wait("document.documentElement.dataset.inside==='open' && !document.getElementById('inside-end').hidden && document.getElementById('setting-winning_score').disabled",'the guest looks inside: read-only, and End this game');
+  await guest.evaluate("document.getElementById('inside-end').click()");
+  const ended=(status,again)=>`document.getElementById('red-score').textContent==='0' && document.getElementById('blue-score').textContent==='0' && document.getElementById('status').textContent==='${status}' && document.getElementById('again').hidden===${!again} && document.getElementById('pause').hidden`;
+  await host.wait(ended('The other player ended the game. Play again when you are ready.',true),'the host sees the game end, and can play again');
+  await guest.wait(ended('You ended the game. Waiting for the host to play again.',false)+" && document.getElementById('inside-end').hidden",'the guest ended it');
+  await host.evaluate(`document.getElementById('look-inside').click();${slide('winning_score',3)};document.getElementById('inside-back').click()`);
+  await host.wait(`document.documentElement.dataset.inside==='closed' && ${reads('winning_score')}==='3'`,'the host sets the next table: first to 3');
+  await host.evaluate("document.getElementById('again').click()");
+  await guest.wait("document.getElementById('setting-winning_score').value==='3' && document.getElementById('status').textContent.startsWith('Connected') && document.documentElement.dataset.inside==='closed' && !document.getElementById('pause').hidden",'the next game, on the host\'s new table');
+  assert.deepEqual((await host.evaluate("window.wire.filter(p=>p.type==='start')")).map(p=>[p.settings[0],p.match]),[[21,1],[3,2]]);
+  for (const page of [host,guest]) await page.wait(`window.wire.some(p=>p.type==='input'&&p.values[9]===2&&p.values[3]>=120)`,'checksum checkpoints in the next match');
+  const [nextHost,nextGuest]=[await checks(host,2),await checks(guest,2)];
+  const nextShared=Object.keys(nextHost).filter(tick=>tick in nextGuest);
+  assert.ok(nextShared.length>=2&&nextShared.every(tick=>nextGuest[tick]===nextHost[tick]),JSON.stringify({nextHost,nextGuest}));
+  for (const page of [host,guest]) assert.equal(await page.evaluate(`window.wire.some(p=>p.type==='repair'||p.type==='snapshot')`),false,'no repair in either match');
   assert.ok(box.bottom<844&&box.width>270);
   const footerBottom=await guest.evaluate("document.querySelector('footer').getBoundingClientRect().bottom");
   assert.ok(footerBottom<=844,'connection status fits below the table');
@@ -246,7 +269,6 @@ try {
   const table=await guest.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
   for (const type of ['mousePressed','mouseReleased']) await guest.cdp('Input.dispatchMouseEvent',{type,x:table.x+table.width/2,y:table.y+table.height*.85,button:'left',clickCount:1});
   await guest.wait(`document.getElementById('pause').textContent==='Pause' && ${airUsable}`,'a tap starts practice, and the air switch with it');
-  assert.equal(await guest.evaluate("document.getElementById('look-inside').disabled"),true,'no looking inside while the game is played');
   assert.ok(await moving(),'the serve moves the puck');
   // During play the scoreboard opens nothing; a stray tap must not cover the table.
   await guest.evaluate("document.querySelector('.scoreboard').click()");
@@ -268,6 +290,16 @@ try {
   assert.deepEqual(await guest.evaluate("[...document.querySelectorAll('.help h2')].map(h=>h.textContent)"),['How to play','Playing a friend','Why “HI”?']);
   await guest.evaluate("document.getElementById('help-close').click()");
   await guest.wait("document.querySelector('.sheet').hidden",'help closes');
+  // Looking inside pauses practice, and ending the game there sets up a
+  // fresh match waiting for the tap, its table open to change.
+  await guest.evaluate("document.getElementById('pause').click()");
+  await guest.wait("document.getElementById('pause').textContent==='Pause'",'played on after help');
+  await guest.evaluate("document.getElementById('look-inside').click()");
+  await guest.wait("document.documentElement.dataset.inside==='open' && document.getElementById('pause').textContent==='Play' && !document.getElementById('inside-end').hidden && document.getElementById('setting-winning_score').disabled",'looking inside pauses practice');
+  await guest.evaluate("document.getElementById('inside-end').click()");
+  await guest.wait("document.getElementById('status').textContent.startsWith('Tap the table') && document.getElementById('inside-end').hidden && !document.getElementById('setting-winning_score').disabled",'ending practice: a fresh match, its table open to change');
+  await guest.evaluate("document.getElementById('inside-back').click()");
+  await guest.wait("document.documentElement.dataset.inside==='closed'",'back to the table');
   // After a finished game the table can be changed again, and the next
   // match starts 0 to 0, waiting for the tap. A table first to 1, sloped
   // toward the player's own goal, finishes as soon as the serve rolls in
@@ -277,13 +309,13 @@ try {
   await guest.evaluate(`document.getElementById('look-inside').click();${slide('winning_score',1)};${slide('slope',30)};document.getElementById('inside-back').click()`);
   await guest.wait(`document.documentElement.dataset.inside==='closed' && ${reads('slope')}==='3.0 m/s² toward blue'`,'first to 1, sloped toward blue');
   for (const type of ['mousePressed','mouseReleased']) await guest.cdp('Input.dispatchMouseEvent',{type,x:table.x+table.width*.15,y:table.y+table.height*.85,button:'left',clickCount:1});
-  await guest.wait("document.getElementById('red-score').textContent==='1' && document.getElementById('status').textContent==='The other player won.' && !document.getElementById('look-inside').disabled",'the game is over, and the table can be changed');
+  await guest.wait("document.getElementById('red-score').textContent==='1' && document.getElementById('status').textContent==='The other player won.' && document.getElementById('pause').hidden && document.getElementById('again').hidden",'the game is over: nothing to pause, and no Play again in practice');
   await guest.evaluate(`document.getElementById('look-inside').click();${slide('winning_score',7)}`);
   await guest.wait("document.getElementById('red-score').textContent==='0' && document.getElementById('blue-score').textContent==='0' && document.getElementById('pause').textContent==='Play' && document.getElementById('status').textContent.startsWith('Tap the table')",'a fresh match, 0 to 0, waiting for the tap');
   await guest.evaluate("document.getElementById('inside-reset').click();document.getElementById('inside-back').click()");
   await guest.wait("document.documentElement.dataset.inside==='closed' && document.getElementById('setting-slope').value==='0'",'reset to defaults');
   assert.deepEqual(errors,[]);
-  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both and turning the air off and on, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, help, and Look inside: the host\'s settings reaching the guest read-only, and a practice table changed, drawn, kept and reset');
+  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, either player pausing and resuming for both, turning the air off and on and ending the game for both, the host playing again on a new table, and offline practice against “HI” that waits for a tap and pauses, the note from the scoreboard only outside of play, help, and Look inside: pausing a game and ending it, the host\'s settings reaching the guest read-only, and a practice table changed, drawn, kept and reset');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

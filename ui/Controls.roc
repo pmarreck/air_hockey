@@ -21,8 +21,8 @@ Controls :: [].{
 		## Whether the puck is in play, the only time the air can change.
 		in_play : Bool,
 
-		## Whether no game is under way, the only time Look inside opens.
-		between : Bool,
+		## Whether this player can start the next game with a friend.
+		again : Bool,
 		air : Bool,
 		level : Opponent.Level,
 		sound : Bool,
@@ -36,6 +36,7 @@ Controls :: [].{
 	Messages(msg) : {
 		menu : msg,
 		pause : msg,
+		again : msg,
 		air : msg,
 		practice : msg,
 		level : Opponent.Level -> msg,
@@ -72,12 +73,14 @@ Controls :: [].{
 					[id("match-controls"), class(if (shown.menu_open) "open" else "closed"), aria("label", "Match controls")],
 					[
 						button([id("pause"), type("button"), pressed(shown.paused), hidden(!shown.playing), on_click(on.pause)], [text(if (shown.paused) "Play" else "Pause")]),
+						button([id("again"), type("button"), hidden(!shown.again), on_click(on.again)], [text("Play again")]),
 						# Either player can turn the table's air off, or back on, while the puck
 						# is in play. A flip while paused would only land later, by surprise.
 						button([id("air"), type("button"), role("switch"), aria("checked", if (shown.air) "true" else "false"), hidden(!shown.playing), disabled(!shown.in_play), on_click(on.air)], [span([class("switch"), aria("hidden", "true")], []), text("Air")]),
 						button([id("practice"), type("button"), disabled(shown.idle), on_click(on.practice)], [text("Practice")]),
-						# The table turns over to show its settings, between games only.
-						button([id("look-inside"), type("button"), disabled(shown.idle or !shown.between), on_click(on.inside)], [text("Look inside")]),
+						# The table turns over to show its settings, and to end a game;
+						# a game in play pauses.
+						button([id("look-inside"), type("button"), disabled(shown.idle), on_click(on.inside)], [text("Look inside")]),
 						div([class("levels"), role("group"), aria("label", "“HI” level"), hidden(!shown.practice)], [span([class("levels-title")], [text("“HI” level")])].concat(levels)),
 						button([id("sound"), type("button"), role("switch"), aria("checked", if (shown.sound) "true" else "false"), on_click(on.sound)], [span([class("switch"), aria("hidden", "true")], []), text("Sound")]),
 						button([id("swap"), type("button"), pressed(shown.swapped), on_click(on.swap)], [text("Swap sides")]),

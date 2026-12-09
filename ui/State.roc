@@ -151,6 +151,10 @@ State :: [].{
 		SoundClicked,
 		SwapClicked,
 		PauseClicked,
+
+		## End the game under way, or, for the host, play the next one.
+		EndClicked,
+		AgainClicked,
 		NoteToggled(Bool),
 		HelpToggled(Bool),
 		InsideToggled(Bool),

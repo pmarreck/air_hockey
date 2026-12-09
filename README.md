@@ -27,16 +27,21 @@ puck drags to a stop. Either player can flip it while the puck is in play,
 and the air stays off until one of them flips it back. **Swap
 sides** moves the controls to the table's other side for the other hand.
 
-**Look inside** turns the table over, between games, to show its underside
-and its settings: the score that wins, the sizes of the puck, paddles and
+**Look inside** turns the table over to show its underside and its
+settings: the score that wins, the sizes of the puck, paddles and
 goals, the puck's and paddles' weights, how bouncy and how grippy the
 paddles, rails and posts are, the table's friction with the air on and off,
 air drag, the top speeds, and a slope toward one goal. **Reset to defaults**
-puts them all back. Each device keeps its own. In practice a change sets up a
-fresh match; in a match with a friend the host's settings travel to the guest
-when the match starts, and the guest can look but not change them. Practice
-waits for a tap before it starts, from its button as when the game opens, so
-there is always a moment between games.
+puts them all back. Each device keeps its own. The settings change between
+games. In practice a change sets up a fresh match; in a match with a friend
+the host's settings travel to the guest when the match starts, and the guest
+can look but not change them. Practice waits for a tap before it starts, from
+its button as when the game opens, so there is always a moment between games.
+Opened mid-game, Look inside pauses the table, for both players with a
+friend, and **End this game** ends it there, for both: practice starts fresh,
+and with a friend both tables go back to 0 to 0. Once a game with a friend
+ends, early or not, the host can change the table and choose **Play again**
+to start the next one without pairing again.
 
 Lift your finger and your paddle lifts too: it shows half see-through, stays
 where it was, and the puck slides under it. Touch down again and it flies
@@ -183,7 +188,8 @@ copy of the physics, retired once the Roc core matched it bit for bit.
 
 `./test` builds the site with Nix, which runs the unit tests: the Roc core
 against recorded replay fixtures, lockstep peers over a simulated lossy network
-with desync repair and either player pausing or flipping the air, pairing codes
+with desync repair, either player pausing, flipping the air or ending the
+match, and the host playing again on the same link, pairing codes
 from real browsers' descriptions, QR round trips, the practice opponent's
 levels, lifting, landing and carrying, the air switch, and tables with changed
 settings: each setting's effect, a minute of play on tables at the ranges'
@@ -193,8 +199,10 @@ Mechatron Prime runs too:
 
 - two phone-sized tabs pair and play in lockstep over injected delay and loss
   with matching checksums, the host's table settings reaching the guest, who
-  sees them read-only, then practice offline, where Look inside changes the
-  table, which is drawn bigger, kept on the device and reset;
+  sees them read-only, the guest ending the game from Look inside and the
+  host playing again on a changed table, then practice offline, where Look
+  inside ends a game and changes the table, which is drawn bigger, kept on
+  the device and reset;
 - the layout at phone, tablet, desktop and sideways-phone sizes;
 - an installed copy updating itself to a newly served build;
 - two pages pairing by camera alone, through Chromium's fake camera;

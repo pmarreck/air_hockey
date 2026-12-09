@@ -15,16 +15,17 @@ const coreModule = new WebAssembly.Module(await readFile(new URL(asset('core.was
 
 test('packets round-trip, and malformed packets are refused', () => {
   const packet = {ack: 12, first: 10, inputs: [[6100, 3400, 0], [0, 23400, 1]], check: [60, 4294967295],
-    tick: 15, sent: 1234.5, echo: 1200.25, held: 3.5};
+    tick: 15, sent: 1234.5, echo: 1200.25, held: 3.5, match: 2};
   assert.deepEqual(decodePacket(encodePacket(packet)), packet);
   const values = new Float64Array(encodePacket(packet));
   const broken = edit => { const v = values.slice(); edit(v); return decodePacket(v.buffer); };
   assert.equal(broken(v => { v[2] = 3; }), null, 'count disagrees with length');
-  assert.equal(broken(v => { v[9] = 6100.5; }), null, 'fractional input');
-  assert.equal(broken(v => { v[10] = 23401; }), null, 'input off the table');
+  assert.equal(broken(v => { v[9] = .5; }), null, 'a fractional match number');
+  assert.equal(broken(v => { v[10] = 6100.5; }), null, 'fractional input');
+  assert.equal(broken(v => { v[11] = 23401; }), null, 'input off the table');
   // Flags are 1 for a lifted paddle plus 2 for a set air switch: 0 to 3.
-  assert.deepEqual(broken(v => { v[11] = 3; }).inputs[0], [6100, 3400, 3], 'lifted, with the air switch set');
-  assert.equal(broken(v => { v[11] = 4; }), null, 'flags beyond lifted and the air switch');
+  assert.deepEqual(broken(v => { v[12] = 3; }).inputs[0], [6100, 3400, 3], 'lifted, with the air switch set');
+  assert.equal(broken(v => { v[12] = 4; }), null, 'flags beyond lifted and the air switch');
   assert.equal(broken(v => { v[0] = -1; }), null, 'negative acknowledgment');
   assert.equal(decodePacket(new ArrayBuffer(7)), null);
   assert.equal(decodePacket('text'), null);
@@ -69,9 +70,10 @@ test('a link refuses another build and anything before a matching hello', () => 
   assert.equal(other.receiveControl({type: 'hello', version: 'air-hockey/2:else', build: 'r40-abcdef'}), false);
   assert.deepEqual(other.mismatch, {ours: build.revision, theirs: 'r40-abcdef'});
   assert.equal(link.receiveControl({type: 'hello', version: messages[0].version}), true);
-  assert.equal(link.receiveControl({type: 'start', delay: 99, settings: []}), false, 'an impossible delay');
-  assert.equal(link.receiveControl({type: 'start', delay: 2}), false, 'no settings');
-  assert.equal(link.receiveControl({type: 'start', delay: 2, settings: []}), true);
+  assert.equal(link.receiveControl({type: 'start', delay: 99, settings: [], match: 1}), false, 'an impossible delay');
+  assert.equal(link.receiveControl({type: 'start', delay: 2, match: 1}), false, 'no settings');
+  assert.equal(link.receiveControl({type: 'start', delay: 2, settings: []}), false, 'no match number');
+  assert.equal(link.receiveControl({type: 'start', delay: 2, settings: [], match: 1}), true);
   assert.equal(link.started, true);
   assert.equal(link.receiveControl({type: 'delay', delay: 0, from: 40}), false, 'a zero delay');
   assert.equal(link.receiveControl({type: 'delay', delay: 4, from: 4.5}), false, 'a fractional tick');
@@ -85,7 +87,7 @@ test('a start message with settings that are not a short list of whole numbers e
     const link = lockstepLink({role: 'guest', core, now: () => 0, sendControl: m => sent.push(m), sendInput: () => {}});
     link.open();
     assert.equal(link.receiveControl({type: 'hello', version: sent[0].version}), true);
-    assert.equal(link.receiveControl({type: 'start', delay: 2, settings}), false, JSON.stringify(settings));
+    assert.equal(link.receiveControl({type: 'start', delay: 2, settings, match: 1}), false, JSON.stringify(settings));
     assert.equal(link.started, false);
   }
 });
@@ -97,7 +99,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} 
   let clock = 1000, s = seed, latencyOf = inputMs;
   const random = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
   const sessions = {}, sent = {host: [], guest: []}, controls = {host: [], guest: []}, queue = [];
-  const heardPause = {host: [], guest: []}, started = {host: [], guest: []};
+  const heardPause = {host: [], guest: []}, started = {host: [], guest: []}, ended = {host: 0, guest: 0};
   const deliver = (at, to, kind, data) => queue.push({at, to, kind, data});
   const links = {};
   for (const role of ['host', 'guest']) {
@@ -105,7 +107,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} 
     const core = createCore(coreModule, coreMathModule);
     const capture = {...core, startSession: options => (sessions[role] = core.startSession(options))};
     links[role] = lockstepLink({role, core: capture, now: () => clock, onPaused: on => heardPause[role].push(on),
-      settings: role === 'host' ? settings : undefined, onStarted: info => started[role].push(info),
+      settings: role === 'host' ? settings : undefined, onStarted: info => started[role].push(info), onEnded: () => ended[role]++,
       sendControl: m => { controls[role].push(m); deliver(clock + controlMs, other, 'control', JSON.parse(JSON.stringify(m))); },
       sendInput: b => {
         sent[role].push(decodePacket(b));
@@ -123,7 +125,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} 
     }
   };
   links.host.open(); links.guest.open();
-  return {links, sessions, sent, controls, heardPause, started, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
+  return {links, sessions, sent, controls, heardPause, started, ended, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
 }
 
 test('the guest plays the host\'s settings, and both hear which they are', () => {
@@ -186,6 +188,59 @@ test('either player pauses the match for both, and resumes it for both, still in
   m.links.guest.setPaused(false);
   m.run(100);
   assert.ok(m.links.host.paused && m.links.guest.paused, 'both settle on the host\'s change');
+});
+
+// Whether the two links confirmed the same checksums in the current match
+// past `tick`, at least `least` of them, and the guest never asked for a
+// repair since `asked`.
+function inStep(m, tick, least, asked = 0) {
+  const current = packets => checks(packets.filter(p => p.match === m.links.host.match));
+  const [host, guest] = [current(m.sent.host), current(m.sent.guest)];
+  const shared = [...host].filter(([at]) => at > tick && guest.has(at));
+  return shared.length >= least && shared.every(([at, digest]) => guest.get(at) === digest) &&
+    m.controls.guest.slice(asked).every(c => c.type !== 'repair');
+}
+
+test('either player ends the match for both, and the host plays again on the same link', () => {
+  const m = match({inputMs: random => 2 + random() * 6});
+  m.run(1500);
+  assert.equal(m.links.guest.end(), true);
+  assert.equal(m.links.guest.end(), false, 'nothing left to end');
+  m.run(200);
+  assert.ok(!m.links.host.started && !m.links.guest.started, 'the match ended on both');
+  assert.deepEqual(m.ended, {host: 1, guest: 0}, 'the host hears the guest end it');
+  assert.equal(m.links.host.pump(), null, 'nothing to show or send between games');
+  assert.equal(m.links.guest.again([3]), false, 'only the host plays again');
+  // The guest's last packet of the last match, still in flight: it must not
+  // acknowledge ticks of the new one the guest has not seen.
+  const stale = encodePacket(m.sent.guest.at(-1));
+  const asked = m.controls.guest.length;
+  assert.equal(m.links.host.again([3]), true);
+  assert.equal(m.links.host.receiveInput(stale), true);
+  m.run(3000);
+  assert.ok(m.links.host.started && m.links.guest.started, 'the next match runs on both');
+  assert.deepEqual(m.started.guest.map(s => s.settings), [[], [3]], 'the guest plays the host\'s new table');
+  assert.deepEqual([m.links.host.match, m.links.guest.match], [2, 2]);
+  assert.equal(m.links.guest.pump().state.world.wonAt, 3);
+  assert.ok(Math.abs(m.links.host.tick - m.links.guest.tick) <= 3 && m.links.host.tick < 400, `ticks ${m.links.host.tick}, ${m.links.guest.tick}`);
+  assert.ok(inStep(m, 0, 3, asked), 'the next match is in step, with no repair');
+  assert.ok(!m.links.host.paused && !m.links.guest.paused);
+});
+
+test('an end, a pause or a packet from the last match changes nothing in the next', () => {
+  const m = match({inputMs: random => 2 + random() * 6});
+  m.run(1500);
+  // The host ends the match and starts the next at once, while the guest,
+  // not yet aware, pauses and then ends the last one.
+  m.links.host.end();
+  m.links.host.again([]);
+  m.links.guest.setPaused(true);
+  m.links.guest.end();
+  m.run(3000);
+  assert.ok(m.links.host.started && m.links.guest.started, 'the next match runs on both');
+  assert.deepEqual(m.ended, {host: 0, guest: 0}, 'neither end reached a match it was not for');
+  assert.ok(!m.links.host.paused && !m.links.guest.paused && m.heardPause.host.length === 0, 'the last match\'s pause is not the next one\'s');
+  assert.ok(m.links.host.tick > 300 && inStep(m, 0, 3), `in step at tick ${m.links.host.tick}`);
 });
 
 test('either player turns the air off for both, in step, and back on', () => {
