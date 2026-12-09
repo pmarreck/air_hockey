@@ -197,6 +197,11 @@ footer {
   .levels { grid-column: 1 / -1; }
   #build { align-self: center; }
   .controls { gap: 8px; }
+  /* The controls take their column's full height, and the status line goes
+     under the score, which has room to spare. */
+  main { grid-template-areas: "controls table score" "controls table status"; }
+  [data-sides="swapped"] main { grid-template-areas: "score table controls" "status table controls"; }
+  footer, [data-sides="swapped"] footer { justify-self: stretch; max-width: none; text-align: left; justify-content: start; }
 }
 
 dialog {

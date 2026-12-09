@@ -114,6 +114,9 @@ try {
 
   await sides({width:1280,height:800,mobile:false});
   await sides({width:844,height:390});
+  // A small phone turned sideways: the status line goes under the score, as
+  // the controls take their column's full height.
+  await sides({width:740,height:360});
 
   // The practice opponent's level: chosen in the controls, kept on the device.
   const desk=await open({width:1280,height:800,mobile:false});
