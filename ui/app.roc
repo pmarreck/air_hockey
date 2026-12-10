@@ -10,8 +10,8 @@ app [Model, Msg, init, subscriptions, update, view] {
 ## app answers with effects such as `air/play`, `air/accept` and `air/scan`.
 ## Every value crosses as Wire bytes; web/ui.mjs has the JavaScript side.
 
-import html.Html exposing [div, footer, span, text]
-import html.Attribute exposing [aria, class, data, id, role]
+import html.Html exposing [button, div, footer, span, text]
+import html.Attribute exposing [aria, class, data, hidden, id, on_click, role, type]
 import pf.Effect
 import pf.Sub
 import pf.Wire
@@ -22,6 +22,7 @@ import Lobby
 import Opponent
 import Controls
 import Scoreboard
+import Tally
 import Help
 import Inside
 import Settings
@@ -45,13 +46,14 @@ waiting_to_play = State.waiting_to_play
 init : Str -> (Model, List(Effect(Msg)))
 init = |flags| (State.initial(flags), [])
 
-## Every message goes through `change`. The back of the table then closes
-## if a game is under way, and the page's lobby dialog and flipped table follow
-## the model, from here alone (see Commands.lobby and Commands.inside).
+## Every message goes through `change`. The back of the table and the
+## dialog asking to reset the tally then close if a game is under way, and the
+## page's lobby dialog and flipped table follow the model, from here alone
+## (see Commands.lobby and Commands.inside).
 update : Model, Msg -> (Model, List(Effect(Msg)))
 update = |model, msg| {
 	(changed, effects) = change(model, msg)
-	next = Inside.follow(changed)
+	next = Tally.follow(Inside.follow(changed))
 	(next, effects.concat(Commands.lobby(model.lobby, next.lobby)).concat(Commands.inside(model.inside, next.inside)))
 }
 
@@ -73,7 +75,9 @@ change = |model, msg|
 		SettingsReset => Inside.reset(model)
 		PauseClicked => Play.pause(menu_closed(model))
 		EndClicked => if (model.mode == Practice and !Play.between_games(model)) practice(model) else Play.end(model)
-		AgainClicked => Play.again(menu_closed(model))
+		AgainClicked => if (model.mode == Practice and Play.can_rematch(model)) practice(model) else Play.again(model)
+		ResetTallyClicked => Tally.ask(menu_closed(model))
+		ResetTallyAnswered(yes) => Tally.answer(model, yes)
 		HostClicked => start(menu_closed(model), Hosting, "")
 		JoinClicked => ({ ..menu_closed(model), lobby: Lobby.join_form, pasted: "", scanning: Bool.False }, [])
 		InstallClicked => install(menu_closed(model))
@@ -86,7 +90,7 @@ change = |model, msg|
 			}
 
 		CopyClicked => (model, [Commands.copy(model.invite)])
-		Copied(reply) => (if (copied(reply)) with_note(model, "Copied.") else model, [])
+		Copied(reply) => (if (Commands.copied(reply)) with_note(model, "Copied.") else model, [])
 		CodeTyped(pasted) => ({ ..model, pasted }, [])
 		LobbyClosed => lobby_closed(model)
 		Event(bytes) =>
@@ -132,15 +136,9 @@ apply = |model, event|
 		}
 
 		Failed(message) => ({ ..model, failed: Bool.True, status: message }, [])
-		Score(red, blue, finished) => {
-			scored = { ..model, red, blue, over: finished }
-			if finished {
-				(own, other) = if (model.mode == Guest) (red, blue) else (blue, red)
-				({ ..scored, status: if (own > other) "You won." else "The other player won." }, [])
-			} else {
-				(scored, [])
-			}
-		}
+		Score(red, blue, finished) => Tally.scored(model, red, blue, finished)
+		RematchAsked => if (model.mode == Hosting) Play.again(model) else (model, [])
+		Tallied(red, blue) => (if (model.mode == Guest) { ..model, wins: { red, blue } } else model, [])
 
 		Invited(url, qr) =>
 			if model.mode == Hosting and !model.connected {
@@ -207,17 +205,10 @@ apply = |model, event|
 		}
 	}
 
-## Whether the `air/copy` effect answered that the text reached the clipboard.
-copied : List(U8) -> Bool
-copied = |reply|
-	match Effect.reply(reply) {
-		Ok(bytes) => Events.flag(bytes) ?? Bool.False
-		Err(_) => Bool.False
-	}
-
-## A new mode starts from a fresh match.
+## A new mode starts from a fresh match, and a new tally unless it goes on
+## practicing.
 reset : Model, Mode -> Model
-reset = |model, mode| { ..model, mode, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False, over: Bool.False, note: Bool.False, air: Bool.True, air_flipped: Bool.False, table: Own }
+reset = |model, mode| { ..model, mode, wins: if (mode == Practice and model.mode == Practice) model.wins else { red: 0, blue: 0 }, red: 0, blue: 0, route: "", connected: Bool.False, scanning: Bool.False, paused: Bool.False, over: Bool.False, note: Bool.False, air: Bool.True, air_flipped: Bool.False, table: Own }
 
 ## A practice match waits for the tap, as the game opens.
 practice : Model -> (Model, List(Effect(Msg)))
@@ -305,7 +296,7 @@ view = |model| {
 					playing: (if (model.mode == Practice) !idle else model.connected) and !model.over,
 					paused: model.paused,
 					in_play: Play.in_play(model),
-					again: Play.can_play_again(model),
+					reset_tally: Tally.can_reset(model),
 					air: model.air,
 					level: model.level,
 					sound: model.sound,
@@ -317,7 +308,7 @@ view = |model| {
 				{
 					menu: MenuClicked,
 					pause: PauseClicked,
-					again: AgainClicked,
+					reset_tally: ResetTallyClicked,
 					air: AirClicked,
 					practice: PracticeClicked,
 					level: |level| LevelChosen(level),
@@ -332,7 +323,11 @@ view = |model| {
 					reload: ReloadClicked,
 				},
 			),
-			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, guest: model.mode == Guest, opens: !Play.in_play(model) }, NoteToggled(Bool.True)),
+			Scoreboard.view({ red_label, blue_label, red: model.red, blue: model.blue, red_wins: model.wins.red, blue_wins: model.wins.blue, guest: model.mode == Guest, opens: !Play.in_play(model) }, NoteToggled(Bool.True)),
+			# Over the middle of the table once a game is over (the page's CSS
+			# puts it there), but not over the table turned over.
+			button([id("rematch"), type("button"), hidden(!Play.can_rematch(model) or model.inside), on_click(AgainClicked)], [text("Rematch")]),
+			Tally.dialog(model.confirm_reset, ResetTallyAnswered(Bool.False), ResetTallyAnswered(Bool.True)),
 			Scoreboard.note(model.note, NoteToggled(Bool.False)),
 			Help.view(model.help, HelpToggled(Bool.False)),
 			Inside.view(model, { close: InsideToggled(Bool.False), reset: SettingsReset, end: EndClicked, changed: |index, entry| SettingChanged(index, entry) }),
@@ -616,7 +611,31 @@ expect {
 	ended = update(host, event(Wire.writer({}).u8(20).done())).0
 	(_, effects) = update(ended, AgainClicked)
 	next = update({ ..ended, red: 7, air: Bool.False }, event(Wire.writer({}).u8(5).done())).0
-	ended.over and ended.red == 0 and ended.status == "The other player ended the game. Play again when you are ready." and effect_ids(effects) == ["air/again"] and !next.over and !next.paused and next.air and next.red == 0 and Play.in_play(next)
+	ended.over and ended.red == 0 and ended.status == "The other player ended the game." and effect_ids(effects) == ["air/again"] and !next.over and !next.paused and next.air and next.red == 0 and Play.in_play(next)
+}
+
+expect {
+	# The host's tally reaches a guest's page as an event; a host keeps its
+	# own. A guest's request for a rematch starts one on the host's page,
+	# once its game is over.
+	tallied = Wire.writer({}).u8(22).u64(2).u64(1).done()
+	asked = Wire.writer({}).u8(21).done()
+	host = { ..fresh("0\no\nu"), mode: Hosting, loaded: Bool.True, connected: Bool.True, paused: Bool.False }
+	guest = update({ ..host, mode: Guest }, event(tallied)).0
+	(_, starting) = update({ ..host, over: Bool.True }, event(asked))
+	(_, playing) = update(host, event(asked))
+	asking = update(update({ ..host, over: Bool.True }, ResetTallyClicked).0, event(Wire.writer({}).u8(5).done())).0
+	guest.wins == { red: 2, blue: 1 } and update(host, event(tallied)).0.wins == { red: 0, blue: 0 } and effect_ids(starting) == ["air/again"] and playing.len() == 0 and !asking.confirm_reset
+}
+
+expect {
+	# Rematch in practice: a fresh game waiting for the tap, the tally kept,
+	# as it is through Practice. Hosting starts a new tally.
+	won = { ..update(fresh("0\no\nu"), event(ready)).0, over: Bool.True, red: 7, wins: { red: 1, blue: 0 } }
+	(next, effects) = update(won, AgainClicked)
+	again = update(won, PracticeClicked).0
+	hosting = update(won, HostClicked).0
+	next.wins == won.wins and !next.over and next.red == 0 and next.fresh and effect_ids(effects) == ["air/play"] and again.wins == won.wins and hosting.wins == { red: 0, blue: 0 }
 }
 
 expect {

@@ -1,5 +1,5 @@
 ## The controls that act on a match: pausing, the air switch, ending it,
-## playing again, the help card and the scoreboard's note. app.roc routes
+## the rematch, the help card and the scoreboard's note. app.roc routes
 ## their messages and events here; web/app.mjs carries out the effects.
 import pf.Effect
 import pf.Wire
@@ -58,22 +58,20 @@ Play :: [].{
 	end = |model| if (between_games(model)) (model, []) else (ended(model, "You"), [Effect.send("air/end", [])])
 
 	## A game with a friend ended early, by `who`: 0 to 0, between games, the
-	## air on, until the host plays again.
+	## air on, until either player asks for a rematch.
 	ended : State.Model, Str -> State.Model
-	ended = |model, who| {
-		next = if (model.mode == Hosting) "Play again when you are ready." else "Waiting for the host to play again."
-		{ ..model, red: 0, blue: 0, over: Bool.True, paused: Bool.False, note: Bool.False, air: Bool.True, air_flipped: Bool.False, status: "${who} ended the game. ${next}" }
-	}
+	ended = |model, who| { ..model, red: 0, blue: 0, over: Bool.True, paused: Bool.False, note: Bool.False, air: Bool.True, air_flipped: Bool.False, status: "${who} ended the game." }
 
-	## Whether this player can play again: the host, once a game with a
-	## friend still connected is over.
-	can_play_again : State.Model -> Bool
-	can_play_again = |model| model.mode == Hosting and model.connected and model.over
+	## Whether this player can start the next game, with Rematch: once a game
+	## is over, in practice or with a friend still connected.
+	can_rematch : State.Model -> Bool
+	can_rematch = |model| model.over and (model.mode == Practice or model.connected)
 
-	## The host starts the next game on the same link, with their table as it
-	## is now.
+	## Either player starts the next game with a friend, on the same link: the
+	## host's page starts it, on the host's table as it is now, and a guest's
+	## asks the host's. A practice rematch goes through app.roc's `practice`.
 	again : State.Model -> (State.Model, List(Effect.Effect(msg)))
-	again = |model| if (can_play_again(model)) ({ ..model, status: "Starting the next game…" }, [Effect.send("air/again", [])]) else (model, [])
+	again = |model| if (can_rematch(model) and model.mode != Practice) ({ ..model, status: "Starting the next game…" }, [Effect.send("air/again", [])]) else (model, [])
 
 	## The scoreboard's note opens only outside of play.
 	note : State.Model, Bool -> State.Model
@@ -111,10 +109,10 @@ ids = |effects| effects.map(|effect| Effect.identity(effect).id)
 
 expect {
 	# Either player ends a game with a friend under way, for both: 0 to 0,
-	# between games, with the air on, and the host can play again.
+	# between games, with the air on, and either can ask for a rematch.
 	(ended, effects) = Play.end({ ..friend, air: Bool.False })
 	guest = Play.ended({ ..friend, mode: Guest }, "The other player")
-	ended.over and ended.red == 0 and ended.blue == 0 and ended.air and !ended.paused and Play.between_games(ended) and Play.can_play_again(ended) and ids(effects) == ["air/end"] and ended.status == "You ended the game. Play again when you are ready." and guest.status == "The other player ended the game. Waiting for the host to play again." and !Play.can_play_again(guest)
+	ended.over and ended.red == 0 and ended.blue == 0 and ended.air and !ended.paused and Play.between_games(ended) and Play.can_rematch(ended) and ids(effects) == ["air/end"] and ended.status == "You ended the game." and guest.status == "The other player ended the game." and Play.can_rematch(guest)
 }
 
 expect {
@@ -127,10 +125,12 @@ expect {
 }
 
 expect {
-	# Only the host plays again, once a game with a friend still connected is over.
+	# Either player starts the next game, once a game with a friend still
+	# connected is over. Practice has its rematch too, through app.roc.
 	(starting, again) = Play.again({ ..friend, over: Bool.True })
-	(_, guest) = Play.again({ ..friend, mode: Guest, over: Bool.True })
+	(asking, guest) = Play.again({ ..friend, mode: Guest, over: Bool.True })
 	(_, playing) = Play.again(friend)
 	(_, left) = Play.again({ ..friend, over: Bool.True, connected: Bool.False })
-	ids(again) == ["air/again"] and starting.status == "Starting the next game…" and guest.len() == 0 and playing.len() == 0 and left.len() == 0
+	(_, practice) = Play.again({ ..friend, mode: Practice, over: Bool.True })
+	ids(again) == ["air/again"] and starting.status == "Starting the next game…" and ids(guest) == ["air/again"] and asking.status == "Starting the next game…" and playing.len() == 0 and left.len() == 0 and practice.len() == 0 and Play.can_rematch({ ..friend, mode: Practice, over: Bool.True, connected: Bool.False }) and !Play.can_rematch({ ..friend, over: Bool.True, connected: Bool.False }) and !Play.can_rematch(friend)
 }

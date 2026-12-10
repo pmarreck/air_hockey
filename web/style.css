@@ -83,6 +83,19 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
 .score-title { color: #a9a69e; font-size: 9px; text-align: center; }
 .player output { font: 800 24px/1 ui-monospace, monospace; }
 .red { color: var(--red); } .blue { color: var(--blue); }
+/* Each player's games won, small, under their label. */
+.name { display: grid; gap: 2px; justify-items: start; }
+.near .name { justify-items: end; }
+.player .wins { color: var(--quiet); font-size: 8px; }
+/* Rematch: a big button over the middle of the table once a game is over.
+   It shares the table's grid cell, above the canvas, in every layout. */
+#rematch {
+  grid-area: table; place-self: center; position: relative; z-index: 1;
+  min-height: 64px; padding: 0 38px; border: 0; border-radius: 32px;
+  font: 800 24px system-ui, sans-serif; letter-spacing: .02em;
+  background: #91d8ed; color: #13232d; box-shadow: 0 10px 30px #000b;
+}
+#rematch:hover, #rematch:focus-visible { background: #b8e8f6; }
 /* The air and sound switches: a label with a sliding switch beside it, as
    in a phone's settings, and no button around them. Lit while on. */
 #air, #sound {
@@ -104,8 +117,8 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
 #air[aria-checked="true"] .switch::after, #sound[aria-checked="true"] .switch::after { transform: translateX(18px); background: #fff; }
 /* Outside of play the scoreboard opens a note, a card over the page. */
 .scoreboard[role="button"] { cursor: pointer; }
-.note, .sheet { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: #0009; }
-.note[hidden], .sheet[hidden] { display: none; }
+.note, .sheet, .confirm { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: #0009; }
+.note[hidden], .sheet[hidden], .confirm[hidden] { display: none; }
 .note-card {
   max-width: 340px; padding: 26px 24px 20px; text-align: center;
   border: 1px solid #53677b; border-radius: 14px; background: var(--panel); box-shadow: 0 16px 40px #000a;
@@ -156,6 +169,7 @@ footer {
     justify-self: start; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 18px; min-width: 150px;
   }
   .near .player { flex-direction: row; }
+  .near .name { justify-items: start; }
   .player { justify-content: space-between; }
   .player output { font-size: 34px; }
   footer { align-self: end; justify-content: start; text-align: left; }
@@ -173,10 +187,16 @@ footer {
   .controls { justify-self: end; justify-items: end; text-align: right; }
   .wordmark { font-size: clamp(22px, 3.2vh, 40px); }
   nav.closed, nav.open { justify-items: stretch; }
+  /* Host and Join share a row, which leaves the column room for the rest. */
+  nav.closed, nav.open { grid-template-columns: 1fr 1fr; }
+  nav > * { grid-column: 1 / -1; }
+  #host, #join { grid-column: auto; }
   footer { justify-self: end; max-width: 260px; text-align: right; justify-content: end; }
   .scoreboard { align-self: stretch; justify-content: space-between; padding: 18px 20px; }
   .player { flex-direction: column; align-items: center; gap: 6px; }
   .near .player { flex-direction: column-reverse; }
+  .name, .near .name { justify-items: center; }
+  .player .wins { font-size: 10px; }
   .player output { font-size: clamp(30px, 6vh, 56px); }
   /* Swapped for the other hand: the controls right of the table, the score left. */
   [data-sides="swapped"] main {
@@ -193,9 +213,16 @@ footer {
      line, closer together. */
   nav.closed, nav.open { gap: 4px; }
   nav button, .levels button { min-height: 30px; padding: 0 8px; font-size: 13px; }
-  /* The build's label takes a cell beside the update control, not a row. */
+  /* Two to a row, the level buttons across a row of their own. Reset game
+     tally takes the cell beside the update control, and the build's label
+     the empty corner beside the brand, so no cell is left empty. */
+  nav > * { grid-column: auto; }
+  #reset-tally { order: 1; }
+  .controls { position: relative; }
+  #build { position: absolute; top: 0; left: 0; }
+  /* A narrow table: a smaller Rematch. */
+  #rematch { min-height: 48px; padding: 0 24px; font-size: 19px; }
   .levels { grid-column: 1 / -1; }
-  #build { align-self: center; }
   .controls { gap: 8px; }
   /* The controls take their column's full height, and the status line goes
      under the score, which has room to spare. */

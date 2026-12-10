@@ -4,7 +4,7 @@
 // to it, and its effects arrive in `handlers`.
 import {build} from './build-info.mjs';
 import {createCore,fetchVerified,loadRocCore,loadRocModules} from './core-wasm.mjs';
-import {finished,HZ} from './match.mjs';
+import {finished,HZ,reportScores} from './match.mjs';
 import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
 import {qrImage} from './qr.mjs';
@@ -135,12 +135,12 @@ function configureChannels({control,inputs},role) {
   const sendInput=buffer=>{
     if (inputs.readyState==='open' && inputs.bufferedAmount<65536) inputs.send(buffer);
   };
+  const report=reportScores((score,over)=>ui.score(score,over));
   const onState=shown=>{
-    const scoreChanged=shown.state.score[0]!==state.score[0]||shown.state.score[1]!==state.score[1];
     audio.play(sounds(state,shown.state,side));
     state=shown.state;
     followAir();
-    if (scoreChanged) scored();
+    report(shown);
     const stalled=shown.status==='stalled';
     if (stalled!==waiting && !finished(state) && !paused) {
       waiting=stalled;
@@ -151,6 +151,7 @@ function configureChannels({control,inputs},role) {
     settings:role==='host'?tableSettings:[],
     onPaused:on=>{paused=on;ui.paused(on);},
     onEnded:()=>{freshMatch(played); ui.ended();},
+    onRematch:()=>ui.rematch(), onTally:wins=>ui.tally(wins),
     onStarted:({settings})=>{freshMatch(settings); ready=true; if (role==='guest') ui.matchSettings(settings); connected();}});
   const ownLink=link;
   control.addEventListener('message',event=>{
@@ -292,10 +293,13 @@ const handlers={
     try { localStorage.setItem(SETTINGS_KEY,JSON.stringify(list)); } catch {}
     if (mode==='practice') reset('practice');
   },
-  // This player ends the match with a friend, for both; the host plays the
-  // next on the same link, with this device's settings as they are now.
+  // This player ends the match with a friend, for both. Either player starts
+  // the next on the same link: the host's page with this device's settings as
+  // they are now, and a guest's page by asking the host's.
   end() { if (link?.end()) freshMatch(played); },
-  again() { if (mode==='host') link?.again(tableSettings); },
+  again() { if (mode==='host') link?.again(tableSettings); else link?.rematch(); },
+  // The host's page sends its tally of games won to the guest's.
+  tally(wins) { link?.tally(wins); },
   // The table turns over to show its settings, or back; the page's CSS turns it.
   inside(open) {
     document.documentElement.dataset.inside=open?'open':'closed';

@@ -3,6 +3,7 @@
 ## other direction.
 import pf.Effect
 import pf.Wire
+import Events
 import Lobby
 import Settings
 import State
@@ -33,6 +34,14 @@ Commands :: [].{
 	## Copy `content` to the clipboard, answering whether it got there.
 	copy : Str -> Effect.Effect(State.Msg)
 	copy = |content| Effect.call("air/copy", Wire.writer({}).str(content).done(), |reply| Copied(reply))
+
+	## Whether `air/copy` answered that the text reached the clipboard.
+	copied : List(U8) -> Bool
+	copied = |reply|
+		match Effect.reply(reply) {
+			Ok(bytes) => Events.flag(bytes) ?? Bool.False
+			Err(_) => Bool.False
+		}
 
 	## Ask the browser to offer installing the game.
 	prompt_install : {} -> Effect.Effect(msg)

@@ -8,8 +8,8 @@ import {test} from 'node:test';
 
 const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
 const asset = name => pathToFileURL(join(website, name));
-const [{createCore}, {lockstepLink, encodePacket, decodePacket, latency, delayFor, TICK_MS, WINDOW}, {older, differentBuilds}, {build}] =
-  await Promise.all(['core-wasm.mjs', 'lockstep.mjs', 'protocol.mjs', 'build-info.mjs'].map(name => import(asset(name))));
+const [{createCore}, {lockstepLink, encodePacket, decodePacket, latency, delayFor, TICK_MS, WINDOW}, {older, differentBuilds}, {build}, {reportScores}] =
+  await Promise.all(['core-wasm.mjs', 'lockstep.mjs', 'protocol.mjs', 'build-info.mjs', 'match.mjs'].map(name => import(asset(name))));
 const coreMathModule = new WebAssembly.Module(await readFile(new URL(asset('core-math.wasm'))));
 const coreModule = new WebAssembly.Module(await readFile(new URL(asset('core.wasm'))));
 
@@ -100,6 +100,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} 
   const random = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
   const sessions = {}, sent = {host: [], guest: []}, controls = {host: [], guest: []}, queue = [];
   const heardPause = {host: [], guest: []}, started = {host: [], guest: []}, ended = {host: 0, guest: 0};
+  const rematches = {host: 0, guest: 0}, tallies = {host: [], guest: []};
   const deliver = (at, to, kind, data) => queue.push({at, to, kind, data});
   const links = {};
   for (const role of ['host', 'guest']) {
@@ -108,6 +109,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} 
     const capture = {...core, startSession: options => (sessions[role] = core.startSession(options))};
     links[role] = lockstepLink({role, core: capture, now: () => clock, onPaused: on => heardPause[role].push(on),
       settings: role === 'host' ? settings : undefined, onStarted: info => started[role].push(info), onEnded: () => ended[role]++,
+      onRematch: () => rematches[role]++, onTally: wins => tallies[role].push(wins),
       sendControl: m => { controls[role].push(m); deliver(clock + controlMs, other, 'control', JSON.parse(JSON.stringify(m))); },
       sendInput: b => {
         sent[role].push(decodePacket(b));
@@ -125,7 +127,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} 
     }
   };
   links.host.open(); links.guest.open();
-  return {links, sessions, sent, controls, heardPause, started, ended, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
+  return {links, sessions, sent, controls, heardPause, started, ended, rematches, tallies, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
 }
 
 test('the guest plays the host\'s settings, and both hear which they are', () => {
@@ -241,6 +243,56 @@ test('an end, a pause or a packet from the last match changes nothing in the nex
   assert.deepEqual(m.ended, {host: 0, guest: 0}, 'neither end reached a match it was not for');
   assert.ok(!m.links.host.paused && !m.links.guest.paused && m.heardPause.host.length === 0, 'the last match\'s pause is not the next one\'s');
   assert.ok(m.links.host.tick > 300 && inStep(m, 0, 3), `in step at tick ${m.links.host.tick}`);
+});
+
+test('either player asks for a rematch: the guest\'s request reaches the host only for its current match', () => {
+  const m = match({inputMs: random => 2 + random() * 6});
+  m.run(1500);
+  assert.equal(m.links.host.rematch(), false, 'the host starts the next match itself');
+  assert.equal(m.links.guest.rematch(), true);
+  m.run(100);
+  assert.deepEqual(m.rematches, {host: 1, guest: 0}, 'the host hears the guest ask');
+  // Both asked at once: the host started match 2 itself, and the guest's
+  // request for match 1 arrives after it.
+  m.links.host.again([]);
+  m.run(100);
+  assert.equal(m.links.host.receiveControl({type: 'rematch', match: 1}), true);
+  assert.deepEqual(m.rematches, {host: 1, guest: 0}, 'a request for the last match starts nothing');
+  assert.deepEqual([m.links.host.match, m.links.guest.match], [2, 2]);
+});
+
+test('the host\'s tally of games won reaches the guest, and the guest\'s goes nowhere', () => {
+  const m = match();
+  m.run(300);
+  m.links.host.tally([2, 1]);
+  const before = m.controls.guest.length;
+  m.links.guest.tally([5, 5]);
+  m.run(100);
+  assert.deepEqual(m.tallies, {host: [], guest: [[2, 1]]});
+  assert.equal(m.controls.guest.length, before, 'a guest sends no tally');
+});
+
+test('a malformed tally or rematch request ends the match', () => {
+  const m = match();
+  m.run(300);
+  for (const wins of [[1], [1, -1], [1, .5], 'x', undefined]) assert.equal(m.links.guest.receiveControl({type: 'tally', wins}), false, JSON.stringify(wins));
+  for (const number of [1.5, -1, 'x']) assert.equal(m.links.host.receiveControl({type: 'rematch', match: number}), false, JSON.stringify(number));
+  assert.deepEqual(m.tallies.guest, []);
+  assert.equal(m.rematches.host, 0);
+});
+
+test('a predicted final goal is not a won game until it is confirmed, and one the confirmed timeline undoes never was', () => {
+  const won = {...createCore(coreModule, coreMathModule).newMatch([1]), score: [0, 1]};
+  const frame = (score, status) => ({state: {...won, score}, status});
+  const reports = [], report = reportScores((score, over) => reports.push([...score, over]));
+  // Predicted, the goal shows but the game is not over; confirmed, it is.
+  report(frame([0, 1], 'predicting'));
+  report(frame([0, 1], 'live'));
+  report(frame([0, 1], 'frozen'));
+  // A predicted goal the confirmed timeline undoes is never a win.
+  report(frame([1, 0], 'stalled'));
+  report(frame([0, 0], 'live'));
+  assert.deepEqual(reports, [[0, 1, false], [0, 1, true], [1, 0, false], [0, 0, false]]);
 });
 
 test('either player turns the air off for both, in step, and back on', () => {

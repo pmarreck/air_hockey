@@ -65,6 +65,8 @@ State :: [].{
 			table: Own,
 			inside: Bool.False,
 			fresh: Bool.True,
+			wins: { red: 0, blue: 0 },
+			confirm_reset: Bool.False,
 		}
 	}
 
@@ -142,6 +144,13 @@ State :: [].{
 
 		## Whether a practice match is at its first tick, waiting for the tap.
 		fresh : Bool,
+
+		## Games won by each side, red (north) and blue (south): the host's
+		## count, which a guest's page shows, or practice's own. See Tally.
+		wins : { red : U64, blue : U64 },
+
+		## Whether the dialog asking to reset the tally is open.
+		confirm_reset : Bool,
 	}
 
 	Msg : [
@@ -152,9 +161,13 @@ State :: [].{
 		SwapClicked,
 		PauseClicked,
 
-		## End the game under way, or, for the host, play the next one.
+		## End the game under way, or start the next one: Rematch.
 		EndClicked,
 		AgainClicked,
+
+		## Reset game tally, and the answer to the dialog it opens.
+		ResetTallyClicked,
+		ResetTallyAnswered(Bool),
 		NoteToggled(Bool),
 		HelpToggled(Bool),
 		InsideToggled(Bool),

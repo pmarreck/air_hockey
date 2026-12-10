@@ -41,6 +41,12 @@ Events :: [].{
 
 		## The other player ended the match under way.
 		Ended,
+
+		## The guest asked the host for a rematch.
+		RematchAsked,
+
+		## The host's tally of games won, red then blue, which a guest shows.
+		Tallied(U64, U64),
 	]
 
 	## Where a check for a newer build stands. `Ready` means a new build has
@@ -105,6 +111,13 @@ Events :: [].{
 				Ok(Hosted($list))
 			}
 			20 => Ok(Ended)
+			21 => Ok(RematchAsked)
+			22 => {
+				(red, after_red) = wire(rest.u64())?
+				(blue, _) = wire(after_red.u64())?
+				Ok(Tallied(red, blue))
+			}
+
 			_ => Err(UnknownEvent)
 		}
 	}

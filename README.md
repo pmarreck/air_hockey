@@ -49,9 +49,19 @@ can look but not change them. Practice waits for a tap before it starts, from
 its button as when the game opens, so there is always a moment between games.
 Opened mid-game, Look inside pauses the table, for both players with a
 friend, and **End this game** ends it there, for both: practice starts fresh,
-and with a friend both tables go back to 0 to 0. Once a game with a friend
-ends, early or not, the host can change the table and choose **Play again**
-to start the next one without pairing again.
+and with a friend both tables go back to 0 to 0.
+
+Once a game is over, a big **Rematch** button sits over the middle of the
+table. With a friend it shows for both players, whether the game was won or
+ended early, and either player's tap starts the next game for both without
+pairing again, on the host's table as it is then, so the host can change the
+table first. In practice it shows after a won game and sets up a fresh one,
+waiting for the tap. The scoreboard keeps a tally of games won by each side,
+under each player's name: a game ended early counts for nobody, and pairing
+again, or going between practice and a friend, starts it at 0. The host's
+page keeps the tally, counting a game once its final goal is confirmed, and
+sends it to the guest's. Only the host, or a player
+practicing, can **Reset game tally**, after a yes in a dialog.
 
 Lift your finger and your paddle lifts too: it shows half see-through, stays
 where it was, and the puck slides under it. Touch down again and it flies
@@ -199,7 +209,8 @@ copy of the physics, retired once the Roc core matched it bit for bit.
 `./test` builds the site with Nix, which runs the unit tests: the Roc core
 against recorded replay fixtures, lockstep peers over a simulated lossy network
 with desync repair, either player pausing, flipping the air or ending the
-match, and the host playing again on the same link, pairing codes
+match, either player asking for the next one on the same link, and the
+host's tally of games won reaching the guest, pairing codes
 from real browsers' descriptions, QR round trips, the practice opponent's
 levels, lifting, landing and carrying, a finger's paddle shown above the
 fingertip, a mouse's hops, the air switch, and tables with changed
@@ -212,10 +223,13 @@ Mechatron Prime runs too:
   with matching checksums, the guest steering by touch, its paddle above its
   finger, and by hovering a mouse, whose press and release hop the paddle;
   the host's table settings reaching the guest, who
-  sees them read-only, the guest ending the game from Look inside and the
-  host playing again on a changed table, then practice offline, where Look
-  inside ends a game and changes the table, which is drawn bigger, kept on
-  the device and reset;
+  sees them read-only, the guest ending the game from Look inside and
+  asking for a rematch, Rematch over the middle of the table, the next game
+  on the host's changed table won by the guest and counted on both pages,
+  and the host alone resetting that tally after a yes; then practice offline,
+  where Look inside ends a game and changes the table, which is drawn
+  bigger, kept on the device and reset, and Rematch follows a won game with
+  “HI”'s wins counted;
 - the layout at phone, tablet, desktop and sideways-phone sizes;
 - an installed copy updating itself to a newly served build;
 - two pages pairing by camera alone, through Chromium's fake camera;

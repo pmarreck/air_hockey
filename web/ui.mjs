@@ -19,7 +19,9 @@ export const UPDATE = ['checking', 'latest', 'ready', 'failed', 'unavailable'];
 // to flip this player's air switch, settings(list) for this device's new
 // table settings (whole numbers in the order of core/Settings.roc),
 // inside(open) to turn the table over to its settings or back, end() to end
-// a match with a friend for both, and again() for the host to play the next.
+// a match with a friend for both, again() to start the next one (a guest's
+// page asks the host's), and tally(wins) for the host's page to send its
+// tally of games won, [red, blue], to the guest's.
 export async function mountInterface({wasm, root, flags, handlers}) {
   let emit = null;
   const waiting = [];
@@ -49,6 +51,7 @@ export async function mountInterface({wasm, root, flags, handlers}) {
   defineEffect('air/inside', args => handlers.inside(args.bool()));
   defineEffect('air/end', () => handlers.end());
   defineEffect('air/again', () => handlers.again());
+  defineEffect('air/tally', args => handlers.tally([args.u64(), args.u64()]));
   await mount({wasm, root, flags});
 
   // Events sent before the subscription starts wait for it.
@@ -81,5 +84,9 @@ export async function mountInterface({wasm, root, flags, handlers}) {
     matchSettings: list => send(19, w => list.reduce((writer, n) => writer.i64(n), w.u8(list.length))),
     // The other player ended the match.
     ended: () => send(20),
+    // The guest asked this host for a rematch.
+    rematch: () => send(21),
+    // The host's tally of games won, which this guest shows.
+    tally: ([red, blue]) => send(22, w => w.u64(red).u64(blue)),
   });
 }

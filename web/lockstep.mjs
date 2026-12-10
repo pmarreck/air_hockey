@@ -92,7 +92,10 @@ const validSnapshot = s => s && Array.isArray(s.state?.puck) && s.state.puck.len
 // Either player can end the match for both, and `onEnded()` hears the other
 // one do it; the host then plays again on the same link. Matches are
 // numbered, and whatever arrives for another match than this one is dropped.
-export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted, onPaused, onEnded, settings = []}) {
+// The guest asks the host for a rematch, which `onRematch()` hears on the
+// host, and the host's tally of games won, [north, south], reaches the
+// guest's `onTally(wins)`.
+export function lockstepLink({role, core, now, sendControl, sendInput, onState, onStarted, onPaused, onEnded, onRematch, onTally, settings = []}) {
   const side = role === 'host' ? 1 : 0, rtt = latency();
   let session = null, delay = 0, tick = 0, debt = 0, last = 0, aimed = null;
   let echo = 0, echoAt = 0, sentAt = -Infinity, holdUntil = 0, pings = 0, shown = null;
@@ -157,6 +160,15 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
       next(table);
       return true;
     },
+    // The guest asks the host to start the next match. Returns whether it
+    // asked: a host starts it itself, with `again`.
+    rematch() {
+      if (role !== 'guest' || !match) return false;
+      sendControl({type: 'rematch', match});
+      return true;
+    },
+    // The host sends its tally of games won, [north, south], to the guest.
+    tally(wins) { if (role === 'host') sendControl({type: 'tally', wins}); },
     aim(target) { aimed = quantize(target); },
     // Returns false when the other side is incompatible or broke the protocol.
     receiveControl(message) {
@@ -186,6 +198,12 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
         if (message.match > match) start(message.delay, message.settings, message.match);
       } else if (message.type === 'end') {
         if (session && message.match === match) { session = null; onEnded?.(); }
+      } else if (message.type === 'rematch' && role === 'host') {
+        if (!whole(message.match, 2 ** 40)) return false;
+        if (message.match === match) onRematch?.();
+      } else if (message.type === 'tally' && role === 'guest') {
+        if (!Array.isArray(message.wins) || message.wins.length !== 2 || !message.wins.every(n => whole(n, 2 ** 40))) return false;
+        onTally?.(message.wins);
       } else if (message.type === 'delay' && role === 'guest' && session) {
         if (!whole(message.delay, 12) || message.delay < 1 || !whole(message.from, 2 ** 40)) return false;
         pending = {delay: message.delay, from: message.from};
