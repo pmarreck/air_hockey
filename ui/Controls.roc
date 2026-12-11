@@ -11,11 +11,15 @@ Controls :: [].{
 
 	## What the controls show.
 	Shown : {
-		mode_name : Str,
 		idle : Bool,
 		menu_open : Bool,
 		practice : Bool,
 		playing : Bool,
+
+		## Whether a game is under way: past a practice match's first tap, or
+		## a friend's match connected, and not over. Pause takes Practice's
+		## place then, so the controls fit a short screen.
+		begun : Bool,
 		paused : Bool,
 
 		## Whether the puck is in play, the only time the air can change.
@@ -57,7 +61,7 @@ Controls :: [].{
 		wordmark = element(
 			"a",
 			[class("wordmark"), attribute("href", "https://mecha.llc/"), attribute("target", "_blank"), attribute("rel", "noopener"), aria("label", "Mecha Air Hockey: opens mecha.llc")],
-			[span([class("maker")], [text("MECHA")]), span([class("name")], [text("AIR"), span([], [text("HOCKEY")])])],
+			[span([class("maker")], [text("MECHA")]), span([class("product")], [text("AIR"), span([], [text("HOCKEY")])])],
 		)
 		# A function in a record field is called through a name: on.level(x)
 		# would call a method named level.
@@ -67,16 +71,16 @@ Controls :: [].{
 			"aside",
 			[class("controls")],
 			[
-				div([class("brand")], [wordmark, span([id("mode")], [text(shown.mode_name)])]),
+				div([class("brand")], [wordmark]),
 				button([id("menu"), type("button"), aria("expanded", if (shown.menu_open) "true" else "false"), aria("controls", "match-controls"), on_click(on.menu)], [text("Menu")]),
 				nav(
 					[id("match-controls"), class(if (shown.menu_open) "open" else "closed"), aria("label", "Match controls")],
 					[
-						button([id("pause"), type("button"), pressed(shown.paused), hidden(!shown.playing), on_click(on.pause)], [text(if (shown.paused) "Play" else "Pause")]),
+						button([id("pause"), type("button"), pressed(shown.paused), hidden(!shown.begun), on_click(on.pause)], [text(if (shown.paused) "Play" else "Pause")]),
+						button([id("practice"), type("button"), disabled(shown.idle), hidden(shown.begun), on_click(on.practice)], [text("Practice")]),
 						# Either player can turn the table's air off, or back on, while the puck
 						# is in play. A flip while paused would only land later, by surprise.
 						button([id("air"), type("button"), role("switch"), aria("checked", if (shown.air) "true" else "false"), hidden(!shown.playing), disabled(!shown.in_play), on_click(on.air)], [span([class("switch"), aria("hidden", "true")], []), text("Air")]),
-						button([id("practice"), type("button"), disabled(shown.idle), on_click(on.practice)], [text("Practice")]),
 						# The table turns over to show its settings, and to end a game;
 						# a game in play pauses.
 						button([id("look-inside"), type("button"), disabled(shown.idle), on_click(on.inside)], [text("Look inside")]),

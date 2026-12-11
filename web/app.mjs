@@ -18,7 +18,7 @@ import {table} from './table.mjs';
 import {mountInterface} from './ui.mjs';
 
 const $ = id => document.getElementById(id);
-const canvas=$('table'), rink=table(canvas);
+const canvas=$('table'), rink=table(canvas), tapSound=$('tap-sound');
 const standalone=matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
 let ui, installEvent, pair, link=null, pumpTimer=0, waiting=false, pointer=steering(), mode='practice', side=1, ready=true;
 // The practice opponent's level, kept on this device, and the opponent
@@ -386,10 +386,14 @@ let hovered=null, pressed=false;
 function hover() {
   if (hovered && state) input=[...hovered,hops.up(performance.now(),touches(hovered,state.puck,state.world,side,CLEAR))?1:0];
 }
+// A waiting or paused practice match starts on a mouse press, or as a finger
+// lifts: an iPhone lets a page start sound only from a quick tap, never from
+// a drag, so the touch that starts play should be one.
+function begin() { if (state && mode==='practice' && paused) { paused=false; ui.paused(false); } }
 canvas.addEventListener('pointerdown',event=>{
   if (!state) return;
-  if (mode==='practice' && paused) { paused=false; ui.paused(false); }
   if (event.pointerType==='mouse') {
+    begin();
     if (event.button!==0 || !rink.over(event.clientX,event.clientY)) return;
     canvas.setPointerCapture(event.pointerId);
     hovered=aimAt(event); pressed=true; hops.press(performance.now()); hover();
@@ -412,6 +416,7 @@ for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.ad
   if (event.pointerType==='mouse') { if (pressed) { pressed=false; hops.release(performance.now()); hover(); } }
   else if (pointer.up(event.pointerId)) input=[input[0],input[1],1];
 });
+canvas.addEventListener('pointerup',event=>{ if (event.pointerType!=='mouse') begin(); });
 canvas.addEventListener('keydown',event=>{
   const move={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
   if (!move || !input) return;
@@ -449,6 +454,8 @@ function frame(now) {
   }
   if (state) rink.render(state,side);
   if (audio.heard()!==heardShown) document.documentElement.dataset.heard=heardShown=audio.heard();
+  const stuck=audio.stuck();
+  if (tapSound.hidden===stuck) tapSound.hidden=!stuck;
   requestAnimationFrame(frame);
 }
 

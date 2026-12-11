@@ -30,8 +30,9 @@ you change that under **Look inside**. “HI”
 has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.
 At the start and after each goal it holds back for a second and a half,
-guarding its goal, so you can get into place. **Pause** stops the table; in a
-match with a friend, either player can pause or resume for both. The **Air**
+guarding its goal, so you can get into place. Once a game is under way,
+**Pause** takes the place of **Practice** and stops the table; in a match
+with a friend, either player can pause or resume for both. The **Air**
 switch turns off the table's air: the blower spins down over a second and the
 puck drags to a stop. Either player can flip it while the puck is in play,
 and the air stays off until one of them flips it back. **Swap
@@ -73,7 +74,11 @@ The table makes sound from your first touch: a clack for the paddle, a knock
 for the rails, a ringing post, the puck dropping into a goal, and the blower's
 hum, each heard from where it happened. **Sound** in the controls turns it off
 or on. With sound on, the game plays even when an iPhone is set to silent, as
-a music app does.
+a music app does. An iPhone lets a page start sound only from a quick tap,
+never from a drag, so the touch that starts practice starts it as the finger
+lifts; if the sound is still held back, as after playing on from a drag or
+coming back to the app, **Tap for sound** shows over the far half of the
+table.
 
 To play someone nearby, both devices join the same Wi-Fi, then:
 
@@ -230,12 +235,16 @@ Mechatron Prime runs too:
   where Look inside ends a game and changes the table, which is drawn
   bigger, kept on the device and reset, and Rematch follows a won game with
   “HI”'s wins counted;
-- the layout at phone, tablet, desktop and sideways-phone sizes;
+- the layout at phone, tablet, desktop, sideways-phone and dual-screen
+  sizes, every control fitting beside the table with Install shown, and the
+  wordmark on its two lines;
 - an installed copy updating itself to a newly served build;
 - two pages pairing by camera alone, through Chromium's fake camera;
 - each sound audible, unclipped, louder for harder hits and placed left to
   right, and the game silent until the first click and once sound is off; a
-  first press on **Sound** plays the sound rather than turning it off;
+  first press on **Sound** plays the sound rather than turning it off; on a
+  page that, like an iPhone, holds sound back from a drag, a touch starts
+  practice as it lifts and **Tap for sound** lets the sound play;
 - the game's sound recorded from a virtual speaker (a PulseAudio null sink):
   silent before the first click, heard after it without clipping, and
   silent again once sound is off;

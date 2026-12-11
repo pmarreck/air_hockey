@@ -277,23 +277,17 @@ view = |model| {
 			Hosting => ("GUEST", "YOU")
 			Guest => ("YOU", "HOST")
 		}
-	mode_name =
-		match model.mode {
-			Practice => "Practice"
-			Hosting => "Hosting"
-			Guest => "Guest"
-		}
 	status_attributes = [id("status"), role("status")].concat(if (model.route == "") [] else [data("route", model.route)])
 	div(
 		[class("ui")],
 		[
 			Controls.view(
 				{
-					mode_name,
 					idle,
 					menu_open: model.menu_open,
 					practice: model.mode == Practice,
 					playing: (if (model.mode == Practice) !idle else model.connected) and !model.over,
+					begun: (if (model.mode == Practice) !idle and !model.fresh else model.connected) and !model.over,
 					paused: model.paused,
 					in_play: Play.in_play(model),
 					reset_tally: Tally.can_reset(model),

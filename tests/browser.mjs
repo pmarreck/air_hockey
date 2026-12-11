@@ -60,9 +60,9 @@ try {
   // Closing the lobby while a table opens abandons it for practice. The
   // dialog's own close event has to reach the Joy interface for this.
   await host.evaluate("document.getElementById('host').click()");
-  await host.wait("document.getElementById('lobby')?.open && document.getElementById('mode').textContent==='Hosting'",'hosting lobby');
+  await host.wait("document.getElementById('lobby')?.open && document.getElementById('red-label').textContent==='GUEST'",'hosting lobby');
   await host.evaluate("document.querySelector('#lobby .close').click()");
-  await host.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice' && document.getElementById('status').textContent.startsWith('Tap the table')",'closed lobby returns to practice, waiting for a tap');
+  await host.wait("!document.getElementById('lobby').open && document.getElementById('red-label').textContent==='“HI”' && document.getElementById('status').textContent.startsWith('Tap the table')",'closed lobby returns to practice, waiting for a tap');
   // The host's saved settings were edited by hand, far out of range: the
   // table plays them held to their ranges, first to 21, and hosting sends
   // those. Look inside turns the table over to its settings, between games.
@@ -89,9 +89,9 @@ try {
   await guest.navigate(url);
   await guest.wait('document.documentElement?.dataset.ready','guest startup');
   await guest.evaluate("document.getElementById('host').click()");
-  await guest.wait("document.getElementById('lobby')?.open && document.getElementById('mode').textContent==='Hosting'",'guest hosting lobby');
+  await guest.wait("document.getElementById('lobby')?.open && document.getElementById('red-label').textContent==='GUEST'",'guest hosting lobby');
   for (const type of ['keyDown','keyUp']) await guest.cdp('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await guest.wait("!document.getElementById('lobby').open && document.getElementById('mode').textContent==='Practice'",'escape returns to practice');
+  await guest.wait("!document.getElementById('lobby').open && document.getElementById('red-label').textContent==='“HI”'",'escape returns to practice');
   // In practice, the close button closes a lobby opened there, as Join and
   // Install's help open it.
   await guest.evaluate("document.getElementById('join').click()");
@@ -254,7 +254,7 @@ try {
   await guest.wait("navigator.serviceWorker.ready.then(r=>r.active?.state==='activated')",'guest offline launcher');
   await guest.cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await guest.navigate(url);
-  await guest.wait("document.documentElement?.dataset.ready && Boolean(navigator.serviceWorker.controller) && document.getElementById('mode').textContent==='Practice' && !document.getElementById('pause').hidden",'offline practice, from the offline copy');
+  await guest.wait("document.documentElement?.dataset.ready && Boolean(navigator.serviceWorker.controller) && document.getElementById('red-label').textContent==='“HI”' && !document.getElementById('practice').hidden && document.getElementById('pause').hidden",'offline practice, from the offline copy, Practice in place of Pause until the tap');
   // The game opens with practice waiting for a tap on the table, against
   // “HI”. The serve keeps the puck moving through the first seconds of play.
   const frame="document.getElementById('table').toDataURL()", wait=ms=>guest.evaluate(`new Promise(r=>setTimeout(r,${ms}))`);
@@ -321,7 +321,7 @@ try {
   // A tap on the table starts practice.
   const table=await guest.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
   for (const type of ['mousePressed','mouseReleased']) await guest.cdp('Input.dispatchMouseEvent',{type,x:table.x+table.width/2,y:table.y+table.height*.85,button:'left',clickCount:1});
-  await guest.wait(`document.getElementById('pause').textContent==='Pause' && ${airUsable}`,'a tap starts practice, and the air switch with it');
+  await guest.wait(`document.getElementById('pause').textContent==='Pause' && document.getElementById('practice').hidden && ${airUsable}`,'a tap starts practice, Pause takes Practice\'s place, and the air switch works');
   assert.ok(await moving(),'the serve moves the puck');
   // During play the scoreboard opens nothing; a stray tap must not cover the table.
   await guest.evaluate("document.querySelector('.scoreboard').click()");

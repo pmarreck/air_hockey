@@ -27,7 +27,7 @@ try {
   // Offline, the installed copy still opens and plays practice.
   await page.cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await page.navigate(site);
-  await page.wait("document.documentElement?.dataset.ready && document.getElementById('mode').textContent==='Practice'",'offline practice under '+base);
+  await page.wait("document.documentElement?.dataset.ready && document.getElementById('red-label').textContent==='“HI”'",'offline practice under '+base);
   assert.deepEqual(chromium.errors,[]);
   console.log('Chromium: served under '+base+', the page, its offline copy, the installed app\'s start and the invite links stay under that path');
 } finally {

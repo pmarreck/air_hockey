@@ -169,9 +169,11 @@ export function voices(context) {
 // asks for that, where the default would mute the page. Turning sound off
 // gives the session back.
 export function tableAudio(on) {
-  let context = null, sound = null, enabled = on, heard = 0, air = 1;
+  // `asked`: when the page asked to play while the browser held sound back.
+  let context = null, sound = null, enabled = on, heard = 0, air = 1, asked = null;
   const running = () => context?.state === 'running';
   const session = type => { if (typeof navigator !== 'undefined' && navigator.audioSession) navigator.audioSession.type = type; };
+  const ask = () => { if (!running()) { asked ??= performance.now(); context.resume().catch(() => {}); } };
   function start() {
     if (!enabled || typeof AudioContext !== 'function') return;
     session('playback');
@@ -179,7 +181,7 @@ export function tableAudio(on) {
       context = new AudioContext({latencyHint: 'interactive'});
       sound = voices(context);
     }
-    if (!running()) context.resume().catch(() => {});
+    ask();
     sound.hum(HUM, air);
   }
   return {
@@ -196,13 +198,20 @@ export function tableAudio(on) {
     // The page left the screen, or came back.
     shown(visible) {
       if (!context) return;
-      if (visible && enabled) context.resume().catch(() => {});
-      else context.suspend().catch(() => {});
+      if (visible && enabled) ask();
+      else { asked = null; context.suspend().catch(() => {}); }
     },
     heard: () => heard,
     // Whether sound is on but the browser has not let it play yet, as before
     // the first touch or after the page was away.
     held: () => enabled && typeof AudioContext === 'function' && !running(),
+    // Whether the browser has held sound back for half a second since the
+    // page asked for it. An iPhone lets sound start only from a quick tap,
+    // never from a drag on the table, so the page then offers one to tap.
+    stuck() {
+      if (!enabled || running()) asked = null;
+      return asked !== null && performance.now() - asked >= 500;
+    },
     // How hard the table's blower runs, from 0 to 1, as the state has it.
     air(level) {
       if (level === air) return;

@@ -36,7 +36,10 @@ const MEASURE=`(()=>{
     far:box(document.querySelector('.scoreboard .far')), near:box(document.querySelector('.scoreboard .near')),
     status:box(document.querySelector('footer')),
     scroll:[document.scrollingElement.scrollWidth,document.scrollingElement.scrollHeight],
-    selectable:['#status','#mode','.scoreboard','#table','#lobby-note'].filter(selector=>
+    wordmark:[...document.querySelectorAll('.wordmark > span')].map(box),
+    colors:['.wordmark > span:last-child','.wordmark > span:last-child span'].map(selector=>getComputedStyle(document.querySelector(selector)).color),
+    brand_text:document.querySelector('.brand').textContent,
+    selectable:['#status','.scoreboard','#table','#lobby-note'].filter(selector=>
       getComputedStyle(document.querySelector(selector)).userSelect!=='none'),
     invite:getComputedStyle(document.getElementById('invite')).userSelect,
   };
@@ -60,6 +63,12 @@ function common(found,{width,height}) {
   // A long press that selects text steals the touch steering a paddle.
   assert.deepEqual(found.selectable,[],'game text cannot be selected');
   assert.equal(found.invite,'text','the invite field can be');
+  // MECHA over AIRHOCKEY on one line, flush with its end, AIR white and
+  // HOCKEY blue, with nothing else under it.
+  const [maker,product]=found.wordmark;
+  assert.ok(product.height<1.5*maker.height&&Math.abs(product.right-maker.right)<1,'MECHA over AIRHOCKEY, flush right: '+JSON.stringify(found.wordmark));
+  assert.deepEqual(found.colors,['rgb(244, 241, 235)','rgb(117, 210, 243)'],'AIR white, HOCKEY blue');
+  assert.equal(found.brand_text,'MECHAAIRHOCKEY','the brand is the wordmark alone');
   for (const name of ['brand','score','status']) {
     assert.ok(found[name]&&within(found[name],width,height),name+' is on screen: '+JSON.stringify(found[name]));
     assert.ok(!overlaps(found[name],found.rink),name+' stays off the table');
@@ -69,9 +78,13 @@ function common(found,{width,height}) {
 }
 
 // Room on both sides: the table fills the height between the controls and
-// the score, with the opponent's score at the far end.
+// the score, with the opponent's score at the far end. Every control fits,
+// Install too, as a browser that offers installing shows it.
 async function sides(screen) {
-  const page=await open(screen), found=await page.evaluate(MEASURE);
+  const page=await open(screen);
+  await page.evaluate("dispatchEvent(new Event('beforeinstallprompt'))");
+  await page.wait("document.getElementById('install').getClientRects().length>0",'the install offer');
+  const found=await page.evaluate(MEASURE);
   common(found,screen);
   assert.ok(found.rink.height>=screen.height-PAD.top-PAD.bottom-1,'full height: '+JSON.stringify(found.rink));
   assert.equal(found.menu,null,'no menu button');
@@ -117,6 +130,10 @@ try {
   // A small phone turned sideways: the status line goes under the score, as
   // the controls take their column's full height.
   await sides({width:740,height:360});
+  // A dual-screen phone opened flat: in its own window, and under a
+  // browser's address bar.
+  await sides({width:1114,height:720});
+  await sides({width:1114,height:640});
 
   // The practice opponent's level: chosen in the controls, kept on the device.
   const desk=await open({width:1280,height:800,mobile:false});

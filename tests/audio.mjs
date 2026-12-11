@@ -112,8 +112,38 @@ try {
   await page.wait("Number(document.documentElement.dataset.heard)>0",'the puck is heard after a first press on the sound switch',20000);
   await page.cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
   assert.deepEqual(await page.evaluate("[document.getElementById('sound').getAttribute('aria-checked'),localStorage.getItem('air-hockey-sound'),navigator.audioSession.type]"),['true','on','playback'],'sound stays on');
+  assert.equal(await page.evaluate("document.getElementById('tap-sound').hidden"),true,'a click lets the sound start: nothing to tap');
+
+  // An iPhone holds sound back from a drag on the table and lets it start
+  // only from a quick tap. This phone stands in for one: its sound starts
+  // only from a touch that ends on a button.
+  const HELD=`{const resume=AudioContext.prototype.resume;
+    AudioContext.prototype.resume=function(){const e=window.event;
+      return e?.type==='touchend'&&e.target.closest?.('button')?resume.call(this):new Promise(()=>{});};}`;
+  const phone=await chromium.page(HELD,{separate:true});
+  await phone.navigate(url);
+  await phone.wait("document.documentElement?.dataset.ready && !document.getElementById('host').disabled",'the phone opens the game');
+  const touch=(type,[x,y]=[])=>phone.cdp('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
+  const rink=await phone.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
+  const at=[rink.x+rink.width/2,rink.y+rink.height*.8];
+  // A touch on the waiting table starts practice only as it lifts.
+  await touch('touchStart',at);
+  await phone.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+  assert.ok(await phone.evaluate("document.getElementById('status').textContent.startsWith('Tap the table') && !document.getElementById('practice').hidden"),'nothing starts as the finger lands');
+  await touch('touchMove',[at[0]+40,at[1]-30]);
+  await touch('touchEnd');
+  await phone.wait("!document.getElementById('pause').hidden && document.getElementById('practice').hidden",'practice starts as the finger lifts');
+  // That touch was a drag, so the sound is still held back, and a button
+  // over the far half of the table offers the tap that lets it play.
+  await phone.wait("!document.getElementById('tap-sound').hidden",'the button to tap for sound');
+  assert.equal(await phone.evaluate('document.documentElement.dataset.heard'),undefined,'nothing heard while held back');
+  const button=await phone.evaluate("document.getElementById('tap-sound').getBoundingClientRect().toJSON()");
+  assert.ok(button.top>=rink.y-1&&button.bottom<=rink.y+rink.height/2,'over the far half: '+JSON.stringify([button,rink]));
+  await touch('touchStart',[button.x+button.width/2,button.y+button.height/2]);
+  await touch('touchEnd');
+  await phone.wait("Number(document.documentElement.dataset.heard)>0 && document.getElementById('tap-sound').hidden",'heard after the tap, the button gone',20000);
   assert.deepEqual(chromium.errors,[]);
-  console.log('Chromium audio: each table sound is audible, unclipped and dies away, louder for harder hits and placed left to right, the blower spinning down with the air; the game is silent until the first click, then heard through an iPhone\'s silent switch, quiet once sound is turned off, and heard after a first press on the sound switch');
+  console.log('Chromium audio: each table sound is audible, unclipped and dies away, louder for harder hits and placed left to right, the blower spinning down with the air; the game is silent until the first click, then heard through an iPhone\'s silent switch, quiet once sound is turned off, and heard after a first press on the sound switch; on a phone that holds sound back from a drag, practice starts as the finger lifts and a button over the far half offers the tap that lets the sound play');
 } finally {
   await chromium.close();
   await new Promise(done=>server.close(done));

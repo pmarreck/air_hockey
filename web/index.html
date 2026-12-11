@@ -25,6 +25,9 @@
     </div>
   </div>
   <canvas id="table" aria-label="Air hockey rink. Drag on your half to move your paddle; lift your finger to lift it over the puck." tabindex="0"></canvas>
+  <!-- Shown by app.mjs while the browser holds the game's sound back: a tap
+       on it lets the sound start, as a drag on the table cannot on an iPhone. -->
+  <button id="tap-sound" type="button" hidden>Tap for sound</button>
 </main>
 <script type="module" src="app.mjs"></script>
 </body>
