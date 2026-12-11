@@ -5,6 +5,20 @@
 export const HZ = 120;
 export const finished = state => state.score.some(score => score >= state.world.wonAt);
 
+// How many fixed ticks a display frame `elapsed` ms long runs, given `debt`,
+// the time carried over from earlier frames, in ms: [ticks, debt]. Each
+// frame runs the whole number of ticks nearest its length, and the time it
+// runs over or short carries over until it makes a whole tick more or less.
+// Browsers round frame times: Firefox, for privacy, to about a millisecond,
+// with jitter, so a 16.7 ms frame reads as 16 or 17. Counted from a tick's
+// edge, such frames ran one tick or three whenever the time carried over sat
+// near the edge, and the table stuttered; here rounding is a whole tick away
+// from changing the count.
+export function pace(debt, elapsed, tick = 1000 / HZ) {
+  const ticks = Math.round(elapsed / tick), carried = debt + elapsed - ticks * tick, extra = Math.trunc(carried / tick);
+  return [ticks + extra, carried - extra * tick];
+}
+
 // Whether a networked match's shown frame is confirmed: live, or frozen at
 // the last confirmed tick. A predicted or stalled frame may be undone, and a
 // frozen frame can be ticks behind a predicted one shown just before it.

@@ -4,7 +4,7 @@
 // to it, and its effects arrive in `handlers`.
 import {build} from './build-info.mjs';
 import {createCore,fetchVerified,loadRocCore,loadRocModules} from './core-wasm.mjs';
-import {airReport,finished,HZ,reportScores} from './match.mjs';
+import {airReport,finished,HZ,pace,reportScores} from './match.mjs';
 import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
 import {qrImage} from './qr.mjs';
@@ -444,18 +444,17 @@ canvas.addEventListener('keydown',event=>{
     Math.max(0,Math.min(state.world.height,input[1]+step*move[1]))];
 });
 
-const duration=1000/HZ;
 const lerp=(a,b,t)=>a+(b-a)*t;
 function frame(now) {
   const elapsed=Math.min(70,now-last);last=now;
   if (mode==='practice' && ready && physics && !paused) {
-    debt+=elapsed;
     // Touch input updates once per display frame, often every second tick.
     // Spread the frame's move across its ticks so the mallet keeps an even
     // speed instead of jumping on the first tick and standing still after.
     // A lifted paddle, or one coming down, aims straight at the finger: the
     // in-between aims that smooth a dragged paddle would set it down early.
-    const ticks=Math.floor(debt/duration), from=paced, direct=from[2]||input[2];
+    const [ticks,carried]=pace(debt,elapsed), from=paced, direct=from[2]||input[2];
+    debt=carried;
     for (let n=1; n<=ticks; n++) {
       const aim=n===ticks||direct?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
       const prior=state.score;
@@ -466,7 +465,6 @@ function frame(now) {
       if(prior!==state.score)scored();
     }
     if (ticks) { paced=input; followAir(); }
-    debt-=ticks*duration;
   }
   if (state) rink.render(state,side);
   if (state && finished(state)) letGo();
