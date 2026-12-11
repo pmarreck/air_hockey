@@ -191,6 +191,13 @@
         runtimeInputs = [ pkgs.nodejs pkgs.util-linux pkgs.iproute2 pkgs.pulseaudio ];
         text = ''
           export AIR_HOCKEY_PRODUCT="$1" CHROMIUM=${pkgs.lib.getExe pkgs.chromium}
+          # Most of tests/networks.mjs is deliberate waiting (a reply taken
+          # 45 s late, then the connection deadline), so it runs beside the
+          # others, in network namespaces of its own, and reports last.
+          networks=$(mktemp)
+          unshare --user --map-root-user --net node ${./tests}/networks.mjs >"$networks" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
           node ${./tests}/browser.mjs
           node ${./tests}/layout.mjs
           node ${./tests}/update.mjs
@@ -198,7 +205,11 @@
           node ${./tests}/subpath.mjs
           node ${./tests}/audio.mjs
           node ${./tests}/speaker.mjs
-          exec unshare --user --map-root-user --net node ${./tests}/networks.mjs
+          status=0
+          wait "$pid" || status=$?
+          trap - EXIT
+          cat "$networks"
+          exit "$status"
         '';
       };
       # The browser checks as a sandboxed build, so a CI that builds the
