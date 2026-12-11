@@ -20,7 +20,7 @@ import {mountInterface} from './ui.mjs';
 const $ = id => document.getElementById(id);
 const canvas=$('table'), rink=table(canvas), tapSound=$('tap-sound');
 const standalone=matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
-let ui, installEvent, pair, link=null, pumpTimer=0, waiting=false, pointer=steering(), mode='practice', side=1, ready=true;
+let ui, installEvent, pair, link=null, pumpTimer=0, pumpLink=null, waiting=false, pointer=steering(), mode='practice', side=1, ready=true;
 // The practice opponent's level, kept on this device, and the opponent
 // playing the current match at that level.
 const LEVEL_KEY='air-hockey-level';
@@ -168,11 +168,12 @@ function configureChannels({control,inputs},role) {
   const begin=()=>{
     if (link!==ownLink || control.readyState!=='open' || inputs.readyState!=='open') return;
     link.open();
-    pumpTimer=setInterval(()=>{
+    pumpLink=()=>{
       const from=paced, to=input, direct=from[2]||to[2];
       const shown=link.pump(fraction=>switched(direct?to:[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]));
       if (shown?.advanced) paced=to;
-    },4);
+    };
+    pumpTimer=setInterval(pumpLink,4);
   };
   control.addEventListener('open',begin,{once:true});
   inputs.addEventListener('open',begin,{once:true});
@@ -466,6 +467,10 @@ function frame(now) {
     }
     if (ticks) { paced=input; followAir(); }
   }
+  // A match with a friend shows the link as it is at each frame, not as the
+  // timer last left it, so every frame moves on by the same number of ticks
+  // however late the timer runs.
+  if (pumpTimer) pumpLink();
   if (state) rink.render(state,side);
   if (state && finished(state)) letGo();
   if (audio.heard()!==heardShown) document.documentElement.dataset.heard=heardShown=audio.heard();
