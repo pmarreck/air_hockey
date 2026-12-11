@@ -158,32 +158,68 @@ test('a puck sent into either goal scores on every table', () => {
   }
 });
 
-// A puck come to rest must be within a paddle's reach, or be served again, or
-// the match could never end. The hardest spots are against a side rail on the
-// middle line, where neither paddle may cross, and the corners.
-test('a puck at rest is always within reach of a paddle or served again', () => {
+// A puck come to rest must be within a paddle's reach, or the match could
+// never end: pushed by a paddle on the table, or caught by one set down on it
+// and dragged out. The hardest spots are against a side rail on the middle
+// line, where neither paddle may cross, and the corners, where a pushing
+// paddle only holds the puck.
+test('a puck at rest is always within reach of a paddle, pushed or carried', () => {
   for (const table of tables) {
     const {puck: r, width, height} = roc.newMatch(table).world, middle = height / 2;
     for (const [x, y] of [[r, middle], [width - r, middle], [width / 2, middle], [r, r], [width - r, height - r], [r, middle - .3], [width - r, middle + .3]]) {
       // Each paddle that may reach the spot tries alone; two at once could
       // pin the puck between them.
       const homes = [[.61, .34], [.61, 2.0]], sides = [y <= middle && 0, y >= middle && 1].filter(side => side !== false);
-      const moved = sides.some(side => {
-        let away = false;
-        const targets = homes.map((home, i) => i === side ? [x, y] : home);
-        run({...roc.newMatch(table), puck: [x, y, 0, 0, 0], mallets: homes.map(home => [...home, 0, 0])}, 240, targets, s => {
+      const tries = side => {
+        const at = target => homes.map((home, i) => i === side ? target : home);
+        // Pushed: aimed at the spot. Carried: lifted, set down on the spot,
+        // and dragged home.
+        return [[[240, at([x, y])]], [[10, at([...homes[side], 1])], [240, at([x, y])], [240, at(homes[side])]]];
+      };
+      const moved = sides.some(side => tries(side).some(steps => {
+        let away = false, state = {...roc.newMatch(table), puck: [x, y, 0, 0, 0], mallets: homes.map(home => [...home, 0, 0])};
+        for (const [ticks, targets] of steps) state = run(state, ticks, targets, s => {
           away ||= Math.hypot(s.puck[0] - x, s.puck[1] - y) > .01 || s.score.some(Boolean);
         });
         return away;
-      });
+      }));
       assert.ok(moved, `a puck at rest at ${x},${y} stays there with ${table}`);
     }
   }
 });
 
+// A paddle cannot squeeze into a puck the rails hold: pressed into a corner,
+// the puck stays there, still, the paddle stopped against it, and it is not
+// served again.
+test('a paddle pressing a puck into a corner stops against it and holds it there', () => {
+  const start = match({}), {puck: r, mallet: m} = start.world;
+  let deepest = 0, jump = 0, state = {...start, puck: [r, r, 0, 0, 0], mallets: [[.4, .45, 0, 0], [1.0, 1.9, 0, 0]]};
+  state = run(state, 240, [[0, 0, 0, 0], parked[1]], s => {
+    deepest = Math.max(deepest, r + m - Math.hypot(s.puck[0] - s.mallets[0][0], s.puck[1] - s.mallets[0][1]));
+    jump = Math.max(jump, Math.hypot(s.puck[0] - r, s.puck[1] - r));
+  });
+  assert.ok(deepest < 1e-6, `the paddle went ${deepest} m into the puck`);
+  assert.ok(jump < .01 && Math.hypot(state.puck[2], state.puck[3]) < .001, 'the puck stays in the corner, still: ' + state.puck);
+  assert.ok(Math.abs(Math.hypot(state.puck[0] - state.mallets[0][0], state.puck[1] - state.mallets[0][1]) - (r + m)) < .001, 'the paddle against it');
+});
+
+// A puck at rest against an end wall, where no paddle can get behind it,
+// stays there: a paddle set down on it catches it under its rim and drags it
+// out.
+test('a puck at rest against an end wall stays until a paddle set down on it drags it out', () => {
+  const start = match({}), {puck: r, mallet: m} = start.world;
+  let state = run({...start, puck: [.61, r, 0, 0, 0], mallets: [[.61, .6, 0, 0], [1.0, 1.9, 0, 0]]}, 240, [[.61, .6, 0, 0], parked[1]]);
+  assert.deepEqual(state.puck, [.61, r, 0, 0, 0], 'it stays, not served again');
+  state = run(state, 10, [[.61, .6, 1, 0], parked[1]]);
+  state = run(state, 60, [[.61, m, 0, 0], parked[1]]);
+  assert.equal(state.mallets[0][3], 1, 'set down on the puck, the paddle carries it');
+  state = run(state, 120, [[.61, .7, 0, 0], parked[1]]);
+  assert.ok(state.puck[1] > r + m + .1, 'dragged out: ' + state.puck);
+});
+
 // Recorded by scripts/record-dense-replay.mjs in its world mode, on a table
 // with every setting changed.
-const changed = JSON.parse(await readFile(new URL('replay-world-v3.json', import.meta.url), 'utf8'));
+const changed = JSON.parse(await readFile(new URL('replay-world-v4.json', import.meta.url), 'utf8'));
 
 test('the Roc core reproduces the changed table\'s replay', () => {
   assert.notDeepEqual(changed.settings, settings());

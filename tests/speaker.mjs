@@ -65,12 +65,12 @@ try {
   assert.ok(before <= SILENT, `silent before the first click: peak ${before}`);
 
   const box = await page.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
-  // The click starts practice. Held down partway up the player's half, it
-  // sends the paddle up the middle into the serve, a hard hit at once, and
-  // keeps it there for the rally.
+  // The click starts practice, partway up the player's half: it sends the
+  // paddle up the middle into the serve, a hard hit at once, and keeps it
+  // there for the rally.
   const [x, y] = [box.x + box.width / 2, box.y + box.height * .62];
   const clicked = performance.now();
-  await page.cdp('Input.dispatchMouseEvent', {type: 'mousePressed', x, y, button: 'left', clickCount: 1});
+  for (const type of ['mousePressed', 'mouseReleased']) await page.cdp('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1});
   await until(() => loudest(clicked), peak => peak >= HEARD, 'the table heard at the speaker', 15000);
 
   // A rally, with hits overlapping, never clips.
@@ -86,7 +86,6 @@ try {
   await pause(2500);
   const after = loudest(quiet);
   assert.ok(after <= SILENT, `silent once sound is off: peak ${after}`);
-  await page.cdp('Input.dispatchMouseEvent', {type: 'mouseReleased', x, y, button: 'left', clickCount: 1});
   assert.deepEqual(chromium.errors, []);
   console.log(`Chromium speaker: through a virtual speaker, the game is silent before the first click, heard after it without clipping (peak ${rally} of 32767), and silent once sound is off`);
 } finally {

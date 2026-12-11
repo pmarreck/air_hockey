@@ -83,10 +83,10 @@ try {
   await page.evaluate('new Promise(resolve=>setTimeout(resolve,1500))');
   assert.equal(await page.evaluate('document.documentElement.dataset.heard'),undefined,'no sound before the player touches the page');
   const box=await page.evaluate("document.getElementById('table').getBoundingClientRect().toJSON()");
-  // The click starts practice. Held down partway up the player's half, it
-  // sends the paddle up the middle into the serve, and keeps it in play.
+  // The click starts practice, partway up the player's half: the paddle,
+  // down where the click was, meets the serve coming down the middle.
   const [x,y]=[box.x+box.width/2,box.y+box.height*.62];
-  await page.cdp('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
+  for (const type of ['mousePressed','mouseReleased']) await page.cdp('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
   await page.wait("Number(document.documentElement.dataset.heard)>0",'the puck is heard after a click',20000);
   assert.equal(await page.evaluate('navigator.audioSession.type'),'playback','sound plays through an iPhone\'s silent switch');
   // Turned off, the table goes quiet and stays quiet.
@@ -96,7 +96,6 @@ try {
   const quiet=Number(await page.evaluate('document.documentElement.dataset.heard'));
   await page.evaluate('new Promise(resolve=>setTimeout(resolve,4000))');
   assert.equal(Number(await page.evaluate('document.documentElement.dataset.heard')),quiet,'nothing is heard while sound is off');
-  await page.cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
   assert.equal(await page.evaluate("localStorage.getItem('air-hockey-sound')"),'off','the choice is kept on this device');
   assert.equal(await page.evaluate('navigator.audioSession.type'),'auto','sound off gives the audio session back');
   // Opened again with sound on, the page is silent until the first press. A
@@ -108,9 +107,8 @@ try {
   await page.evaluate("Object.defineProperty(navigator,'audioSession',{value:{type:'auto'},configurable:true})");
   const sound=await page.evaluate("document.getElementById('sound').getBoundingClientRect().toJSON()");
   for (const type of ['mousePressed','mouseReleased']) await page.cdp('Input.dispatchMouseEvent',{type,x:sound.x+sound.width/2,y:sound.y+sound.height/2,button:'left',clickCount:1});
-  await page.cdp('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
+  for (const type of ['mousePressed','mouseReleased']) await page.cdp('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
   await page.wait("Number(document.documentElement.dataset.heard)>0",'the puck is heard after a first press on the sound switch',20000);
-  await page.cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
   assert.deepEqual(await page.evaluate("[document.getElementById('sound').getAttribute('aria-checked'),localStorage.getItem('air-hockey-sound'),navigator.audioSession.type]"),['true','on','playback'],'sound stays on');
   assert.equal(await page.evaluate("document.getElementById('tap-sound').hidden"),true,'a click lets the sound start: nothing to tap');
 
@@ -141,7 +139,19 @@ try {
   assert.ok(button.top>=rink.y-1&&button.bottom<=rink.y+rink.height/2,'over the far half: '+JSON.stringify([button,rink]));
   await touch('touchStart',[button.x+button.width/2,button.y+button.height/2]);
   await touch('touchEnd');
-  await phone.wait("Number(document.documentElement.dataset.heard)>0 && document.getElementById('tap-sound').hidden",'heard after the tap, the button gone',20000);
+  await phone.wait("document.getElementById('tap-sound').hidden",'the button goes once the sound may play');
+  // The serve rolls down the middle of the player's half, its paddle lifted
+  // with the finger. A finger set down behind it and drawn to the player's
+  // end meets it: it strikes the puck, or catches and lets it go into the end.
+  const [from,to]=[rink.height*.55,rink.height*.95].map(down=>[rink.x+rink.width/2,rink.y+down]);
+  await touch('touchStart',from);
+  for (let step=1; step<=10; step++) {
+    await phone.evaluate('new Promise(r=>setTimeout(r,40))');
+    await touch('touchMove',[from[0],from[1]+(to[1]-from[1])*step/10]);
+  }
+  await phone.evaluate('new Promise(r=>setTimeout(r,200))');
+  await touch('touchEnd');
+  await phone.wait("Number(document.documentElement.dataset.heard)>0",'heard after the tap',20000);
   assert.deepEqual(chromium.errors,[]);
   console.log('Chromium audio: each table sound is audible, unclipped and dies away, louder for harder hits and placed left to right, the blower spinning down with the air; the game is silent until the first click, then heard through an iPhone\'s silent switch, quiet once sound is turned off, and heard after a first press on the sound switch; on a phone that holds sound back from a drag, practice starts as the finger lifts and a button over the far half offers the tap that lets the sound play');
 } finally {

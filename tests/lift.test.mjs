@@ -50,13 +50,13 @@ test(`set down partly over a stuck puck, the paddle carries it out and lets go w
   // A puck at rest in the near corner, against the end rail beside the goal.
   const corner = [.1, TABLE.length - TABLE.puck, 0, 0, 0];
   const still = physics.step(at(corner, [.61, 2.0, 0, 0]), [away, [.61, 2.0]]);
-  assert.notDeepEqual(still.puck.slice(0, 2), corner.slice(0, 2), 'a resting puck there is served again');
+  assert.deepEqual(still.puck.slice(0, 2), corner.slice(0, 2), 'a resting puck there stays: nothing serves it again');
   // Lifted, the paddle lands partly over it.
   const landing = [.15, TABLE.length - .12];
   let state = at(corner, [...landing, 1, 0]);
   state = physics.step(state, [away, landing]);
   assert.deepEqual(state.mallets[1], [...landing, 0, 1], 'it lands holding the puck');
-  assert.deepEqual(state.puck.slice(0, 2), corner.slice(0, 2), 'held, the puck is not served again');
+  assert.deepEqual(state.puck.slice(0, 2), corner.slice(0, 2), 'held, the puck stays where it was');
   const offset = [state.puck[0] - state.mallets[1][0], state.puck[1] - state.mallets[1][1]];
   // Dragged toward the middle of the table, the puck comes along.
   const pulled = run(physics, state, 60, () => [.5, 1.6]);

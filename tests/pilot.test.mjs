@@ -62,9 +62,13 @@ test('a glancing paddle strike spins the puck, and spin bends its next rail boun
 
 test('moving mallets strike at plausible speed and remain on their own side',()=>{
   let s={...newMatch(),puck:[.61,1.78,0,0,0]};
-  s=advance(s,14,[[.61,2.12],[.61,.8]]);
-  assert.ok(s.puck[1]<1.55&&s.puck[3]<-6);
+  s=advance(s,5,[[.61,2.12],[.61,.8]]);
+  assert.ok(s.puck[1]<1.55&&s.puck[3]<-6,'struck: '+s.puck);
+  // Both paddles then close on the middle line, leaving no room between them:
+  // squeezed there, the puck is held, not driven to its top speed.
+  s=advance(s,9,[[.61,2.12],[.61,.8]]);
   assert.ok(s.mallets[0][1]<=TABLE.middleY-TABLE.mallet&&s.mallets[1][1]>=TABLE.middleY+TABLE.mallet);
+  assert.ok(Math.hypot(s.puck[2],s.puck[3])<1,'held between the paddles: '+s.puck);
 });
 
 test('a slowly moving mallet hits with its actual speed, whatever the contact timing',()=>{

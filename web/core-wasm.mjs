@@ -103,7 +103,7 @@ export function createCore(coreModule, coreMathModule) {
       put(state);
       call(exports.roc_bot);
       const b = io();
-      return [b[OPPONENT], b[OPPONENT + 1]];
+      return [b[OPPONENT], b[OPPONENT + 1], b[OPPONENT + 2]];
     },
     // Start this core's lockstep session (one per core), replacing any other,
     // on a table with these settings. Buffer layouts match core/main.roc.

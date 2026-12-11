@@ -43,8 +43,12 @@ export function opponent(bot, level, hz, {ready = READY} = {}) {
       }
       seen.push(state);
       if (seen.length > delay+1) seen.shift();
-      const [x,y] = state.tick < holdUntil ? guard(seen[0].puck, state.world) : bot(seen[0]);
-      const [mx,my] = state.mallets[0];
+      const [x,y,lifted] = state.tick < holdUntil ? guard(seen[0].puck, state.world) : bot(seen[0]);
+      const [mx,my,up] = state.mallets[0];
+      // Its paddle lifts where it is, and once lifted flies to where it goes
+      // down at the table's top speed, as a player's does (core/Physics.roc).
+      if (lifted) return [x,y,1];
+      if (up) return [x,y];
       // The share is exactly 1 on a table with the usual top speed.
       const reach = speed*(state.world.paddleTop/USUAL_TOP)/hz;
       const dx = x-mx, dy = y-my, distance = Math.hypot(dx,dy);

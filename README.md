@@ -179,8 +179,13 @@ white dots on the puck show it turning. Table friction and air drag that grows
 with the square of the speed slow the puck. The drag is far stronger than real
 air's, a choice for a table shrunk onto a phone; the other coefficients are
 physically motivated starting values awaiting measurement from a real table.
-A puck at rest against an end wall, where no paddle can get behind it, is
-served again from that half. A lifted paddle touches nothing. A paddle set
+Only a goal serves the puck again. A paddle on the table stops against a puck
+that cannot get out of its way, held by the rails, a post or the other
+paddle: pressed into a corner, the puck stays there, still, and squeezed
+between the paddles it is held. A puck at rest against an end wall, where no
+paddle can get behind it, is fetched by setting a lifted paddle down on it
+and dragging it out, as the practice opponent does. A lifted paddle touches
+nothing. A paddle set
 down with the puck under part of it carries the puck at its own velocity until
 it lifts, when the puck slides off at that speed. Each player's input carries
 their air switch, and the air is on while the two switches agree. The air level
@@ -203,9 +208,11 @@ the puck, or a puck at rest against a side rail on the middle line would be out
 of every paddle's reach. A won match stands still while its clock runs on, so
 a lockstep session goes on confirming ticks after the last goal. Recorded
 replays in `tests/` pin its exact results, one of them on a table with every
-setting changed. The v3 replays were recorded from the Roc core itself; the
-earlier ones, kept in `tests/fixtures`, came from an independent JavaScript
-copy of the physics, retired once the Roc core matched it bit for bit.
+setting changed. The v4 replays were recorded from the Roc core itself, as
+were the v3 ones before paddles stopped against a held puck; the v1 and v2
+ones came from an independent JavaScript copy of the physics, retired once
+the Roc core matched it bit for bit. The earlier versions' replays stay in
+`tests/fixtures`.
 
 ## Development
 
@@ -278,8 +285,8 @@ down).
 ### Layout
 
 - `core/`: the Roc simulation (`Physics.roc`), its settings (`Settings.roc`,
-  shared with the interface), lockstep engine (`Lockstep.roc`) and its Wasm
-  platform with the Zig host.
+  shared with the interface), the practice opponent (`Opponent.roc`),
+  lockstep engine (`Lockstep.roc`) and its Wasm platform with the Zig host.
 - `ui/`: the Joy interface (`app.roc`) with its lobby, the events it hears
   and the effects it asks for (`Events.roc`, `Commands.roc`), the back of the
   table (`Inside.roc`), invite parsing and opponent levels.

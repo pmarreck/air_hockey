@@ -114,6 +114,25 @@ test('harder levels save more shots and shoot harder', () => {
   assert.ok(saved[0] <= 80, 'the easiest lets a fifth or more through: ' + report);
 });
 
+// A puck at rest against the opponent's end wall, where it cannot get behind
+// it, is not served again: at every level the opponent lifts its paddle,
+// sets it down on the puck, drags it clear and plays it.
+test('the opponent fetches a puck resting against its end wall, carrying it clear', () => {
+  const {puck: r} = newMatch().world;
+  for (const name of LEVEL_NAMES) for (const x of [r, .61, TABLE.width - r]) {
+    const cpu = opponent(physics.bot, name, HZ, {ready: 0});
+    let state = {...newMatch(), puck: [x, r, 0, 0, 0], mallets: [[.61, .34, 0, 0], [...parked, 0, 0]]}, carried = false, jump = 0;
+    for (let tick = 0; tick < HZ * 6 && state.puck[1] < .5; tick++) {
+      const before = state.puck;
+      state = physics.step(state, [cpu.target(state), parked]);
+      carried ||= state.mallets[0][3] === 1;
+      jump = Math.max(jump, Math.hypot(state.puck[0] - before[0], state.puck[1] - before[1]));
+    }
+    assert.ok(state.puck[1] >= .5, `${name} left the puck from ${x}: ${state.puck}`);
+    assert.ok(carried && jump < .1, `${name} carried it from ${x} (${carried}), not served again (${jump} m in a tick)`);
+  }
+});
+
 test('the opponent holds back at the start of a match and after each goal, guarding but not attacking', () => {
   // A resting puck on the opponent's half, which it would otherwise go for at once.
   const cpu = opponent(physics.bot, 'pro', HZ);

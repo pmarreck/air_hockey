@@ -1,9 +1,11 @@
 // The Roc core (core.wasm), the game's simulation, against the recorded
-// replays, which hold it to exact behavior, signed zeros included. The v3
+// replays, which hold it to exact behavior, signed zeros included. The v4
 // replays were recorded from the core itself once the behavior tests passed
-// with the bigger puck. The v2 replays they replace, in tests/fixtures, came
-// from an earlier, independent JavaScript copy of the physics, which the core
-// matched exactly before the puck grew.
+// with paddles that stop against a puck they cannot push away and no serve
+// but after a goal; the v3 replays they replace, in tests/fixtures, came from
+// the core before that. The v2 replays, also there, came from an earlier,
+// independent JavaScript copy of the physics, which the core matched exactly
+// before the puck grew.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -64,27 +66,21 @@ test('the Roc core reproduces the recorded replay checkpoints', () => {
 // Recorded by scripts/record-dense-replay.mjs: a match of frequent mallet,
 // post and rail contacts, checked after every span. Unlike replay-v1, the
 // dense replays fail a one-ulp collision change or a naive hypot.
-const dense = await recorded('replay-dense-v3.json');
+const dense = await recorded('replay-dense-v4.json');
 
-// The dense replay's match is won during its last span. It was recorded when
-// a finished match's clock stood still, as it no longer does (a lockstep
-// session froze on that tick), so its last checkpoint holds the tick the
-// match was won on: the final state must match it in everything but the
-// tick, which has run on to the span's end.
+// The dense replay's match is won during its last span, and its clock runs
+// on to the span's end.
 test('the Roc core reproduces the dense collision replay', () => {
   assert.equal(dense.checkpoints.length, dense.spans.length + 1);
-  const played = replay(roc, newMatch(), digest, {spans: dense.spans.slice(0, -1)});
-  assert.deepEqual(played, dense.checkpoints.slice(0, -1));
-  let state = {...newMatch(), tick: 0};
+  assert.deepEqual(replay(roc, newMatch(), digest, dense), dense.checkpoints);
+  let state = newMatch();
   for (const {ticks, targets} of dense.spans) for (let n = 0; n < ticks; n++) state = roc.step(state, targets);
-  const [wonOn, recorded] = dense.checkpoints.at(-1), last = dense.spans.at(-1).ticks;
-  assert.ok(finished(state) && state.tick > wonOn && state.tick === played.at(-1)[0] + last, `ended at tick ${state.tick}`);
-  assert.equal(digest({...state, tick: wonOn}), recorded);
+  assert.ok(finished(state), 'the match is won: ' + state.score);
 });
 
 // Recorded by scripts/record-dense-replay.mjs in its lift mode: paddles lift,
 // fly over the puck, land partly over it and carry it, checked after every span.
-const lift = await recorded('replay-lift-v3.json');
+const lift = await recorded('replay-lift-v4.json');
 
 test('the Roc core reproduces the lifting and carrying replay', () => {
   assert.equal(lift.checkpoints.length, lift.spans.length + 1);

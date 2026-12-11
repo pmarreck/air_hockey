@@ -2,6 +2,7 @@ app [Session, bot!, new_match!, session_event!, session_new!, step!] { pf: platf
 
 import pf.Io
 import Lockstep
+import Opponent
 import Physics
 import Settings
 
@@ -12,7 +13,7 @@ import Settings
 #   12, 13 north lifted and carrying; 14, 15 south lifted and carrying,
 #   16 the air, from 0 to 1,
 #   17..19 north target x, y, flags; 20..22 south target,
-#   23, 24 the opponent's target.
+#   23, 24 the opponent's target, 25 whether it lifts its paddle.
 # Every state's world sits apart, in slots 1900 through 1921 (`world_base`), in
 # the order of Physics.World's fields; only one state is in the buffer at a
 # time, so they never collide.
@@ -136,7 +137,11 @@ step! = || {
 }
 
 bot! : () => {}
-bot! = || write_point!(23, Physics.bot!(read_state_at!(0)))
+bot! = || {
+	target = Opponent.bot!(read_state_at!(0))
+	write_point!(23, { x: target.x, y: target.y })
+	write_flag!(25, target.lifted)
+}
 
 ## A new match from the settings in the buffer: slot 0 holds their count and
 ## the settings follow, in the order of Settings.fields. The match goes out as

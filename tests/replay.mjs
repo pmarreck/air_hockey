@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
 
-export const fixture=JSON.parse(await readFile(new URL('replay-v3.json',import.meta.url),'utf8'));
+export const fixture=JSON.parse(await readFile(new URL('replay-v4.json',import.meta.url),'utf8'));
 
 export function replay(physics,state,digest,fixture) {
   const samples=[[state.tick,digest(state)]];
