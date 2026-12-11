@@ -87,6 +87,14 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
 .name { display: grid; gap: 2px; justify-items: start; }
 .near .name { justify-items: end; }
 .player .wins { color: var(--quiet); font-size: 8px; }
+/* A narrow phone, such as a small iPhone: a tighter bar above the table, its
+   scoreboard without the title between the two scores. */
+@media (max-width: 389px) {
+  main { column-gap: 6px; }
+  .scoreboard { gap: 8px; padding: 4px 8px; }
+  .score-title { display: none; }
+  #menu { padding: 0 10px; }
+}
 /* Rematch: a big button over the middle of the table once a game is over.
    It shares the table's grid cell, above the canvas, in every layout. */
 #rematch {
@@ -154,8 +162,11 @@ footer {
 .indicator { flex: none; background: var(--blue); width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 8px #75d2f388; }
 
 /* Room for one column beside the table, such as a tablet held upright: the
-   table fills the height, with the controls, score and status beside it. */
-@media (min-aspect-ratio: 3/4) and (min-width: 560px) {
+   table fills the height, with the controls, score and status beside it.
+   The column needs the height for every control at full size, the score and
+   the status line; a squarer screen short of that keeps the phone's layout.
+   These rules also start the layout with room on both sides, below. */
+@media (min-aspect-ratio: 3/4) and (min-width: 560px) and (min-height: 900px), (min-aspect-ratio: 1/1) and (min-width: 600px) {
   main {
     grid-template-columns: auto minmax(150px, 1fr); grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-areas: "table controls" "table score" "table status"; gap: 18px clamp(14px, 3vw, 36px);
@@ -214,30 +225,41 @@ footer {
   [data-sides="swapped"] footer { justify-self: start; text-align: left; justify-content: start; }
   [data-sides="swapped"] .scoreboard { justify-self: end; }
 }
-/* Short beside the table, such as a phone turned sideways or a dual-screen
-   phone opened flat. */
+/* Short beside the table, such as a dual-screen phone opened flat. */
 @media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 700px) {
-  nav.closed, nav.open { grid-template-columns: 1fr 1fr; }
-  /* More controls than fit at full height: slimmer buttons, each label on one
-     line, closer together. */
+  /* More controls than fit at full height: slimmer buttons, closer together. */
   nav.closed, nav.open { gap: 4px; }
   nav button, .levels button { min-height: 30px; padding: 0 8px; font-size: 13px; }
-  /* Two to a row, the level buttons across a row of their own. Reset game
-     tally takes the cell beside the update control, and the build's label
-     the empty corner beside the brand, so no cell is left empty. */
-  nav > * { grid-column: auto; }
-  #reset-tally { order: 1; }
-  .controls { position: relative; }
-  #build { position: absolute; top: 0; left: 0; }
   /* A narrow table: a smaller Rematch. */
   #rematch { min-height: 48px; padding: 0 24px; font-size: 19px; }
-  .levels { grid-column: 1 / -1; }
   .controls { gap: 8px; }
   /* The controls take their column's full height, and the status line goes
      under the score, which has room to spare. */
   main { grid-template-areas: "controls table score" "controls table status"; }
   [data-sides="swapped"] main { grid-template-areas: "score table controls" "status table controls"; }
   footer, [data-sides="swapped"] footer { justify-self: stretch; max-width: none; text-align: left; justify-content: start; }
+}
+/* Shorter still, such as a phone turned sideways: two to a row, each label
+   on one line, the level buttons across a row of their own. Reset game tally
+   takes the cell beside the update control, and the build's label the empty
+   corner beside the brand, so no cell is left empty. The controls' column
+   takes the width it needs, from the table and the score's column. */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 520px) {
+  nav > * { grid-column: auto; }
+  #reset-tally { order: 1; }
+  .controls { position: relative; }
+  #build { position: absolute; top: 0; left: 0; }
+  .levels { grid-column: 1 / -1; }
+  canvas { width: min(var(--table-width), calc(100vw - var(--left) - var(--right) - 420px)); }
+  main { grid-template-columns: auto auto minmax(140px, 1fr); }
+  [data-sides="swapped"] main { grid-template-columns: minmax(140px, 1fr) auto auto; }
+}
+/* Shortest, such as a small phone turned sideways under the browser's bars:
+   slimmer buttons and a smaller wordmark, so the column fits with room to
+   spare. */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 380px) {
+  nav button, .levels button { min-height: 26px; }
+  .wordmark { font-size: 18px; }
 }
 
 dialog {

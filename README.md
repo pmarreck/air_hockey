@@ -238,8 +238,11 @@ Mechatron Prime runs too:
   bigger, kept on the device and reset, and Rematch follows a won game with
   “HI”'s wins counted;
 - the layout at phone, tablet, desktop, sideways-phone and dual-screen
-  sizes, every control fitting beside the table with Install shown, and the
-  wordmark on its two lines;
+  sizes, every control fitting beside the table with Install shown (two to
+  a row on a phone turned sideways, one to a row otherwise), and the
+  wordmark on its two lines in its three colors; then every size from 320
+  by 320 to 1440 by 1220 CSS pixels, waiting, sides swapped and in play,
+  with nothing overlapping, leaving the screen or scrolling the page;
 - an installed copy updating itself to a newly served build;
 - two pages pairing by camera alone, through Chromium's fake camera;
 - each sound audible, unclipped, louder for harder hits and placed left to

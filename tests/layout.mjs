@@ -39,6 +39,10 @@ const MEASURE=`(()=>{
     wordmark:[...document.querySelectorAll('.wordmark > span')].map(box),
     colors:['.wordmark > span:first-child','.wordmark > span:last-child','.wordmark > span:last-child span'].map(selector=>getComputedStyle(document.querySelector(selector)).color),
     brand_text:document.querySelector('.brand').textContent,
+    // How many controls share a row: the buttons' distinct left edges, Host
+    // and Join aside, as they always share one.
+    per_row:new Set([...document.querySelectorAll('nav > button:not(#host):not(#join)')].filter(e=>e.getClientRects().length)
+      .map(e=>Math.round(e.getBoundingClientRect().left))).size,
     selectable:['#status','.scoreboard','#table','#lobby-note'].filter(selector=>
       getComputedStyle(document.querySelector(selector)).userSelect!=='none'),
     invite:getComputedStyle(document.getElementById('invite')).userSelect,
@@ -49,6 +53,34 @@ const MEASURE=`(()=>{
 const PAD={top:10,bottom:10,left:12,right:12};
 const within=(part,width,height)=>part.left>=-.5&&part.top>=-.5&&part.right<=width+.5&&part.bottom<=height+.5;
 const overlaps=(a,b)=>a.left<b.right-.5&&b.left<a.right-.5&&a.top<b.bottom-.5&&b.top<a.bottom-.5;
+
+const FITS=`(()=>{
+  const box=e=>{ if (!e||!e.getClientRects().length) return null; const r=e.getBoundingClientRect(); return {left:r.left,top:r.top,right:r.right,bottom:r.bottom}; };
+  const overlaps=${overlaps}, W=innerWidth, H=innerHeight;
+  const on=a=>!a||a.left>=-.5&&a.top>=-.5&&a.right<=W+.5&&a.bottom<=H+.5, meet=(a,b)=>a&&b&&overlaps(a,b);
+  const frame=box(document.getElementById('table')), scale=Math.min((frame.right-frame.left)/430,(frame.bottom-frame.top)/780);
+  const left=(frame.left+frame.right-430*scale)/2, top=(frame.top+frame.bottom-780*scale)/2;
+  const rink={left,top,right:left+430*scale,bottom:top+780*scale};
+  const score=box(document.querySelector('.scoreboard')), status=box(document.querySelector('footer'));
+  const controls=[...document.querySelectorAll('.brand, #menu, nav > *')].map(box).filter(Boolean);
+  const problems=[];
+  if (meet(score,status)) problems.push('score on the status line');
+  if (controls.some(c=>meet(c,status))) problems.push('a control on the status line');
+  if (controls.some(c=>meet(c,score))) problems.push('a control on the score');
+  if ([score,status,...controls].some(part=>meet(part,rink))) problems.push('something on the table');
+  if (![score,status,...controls].every(on)) problems.push('off the screen');
+  if (document.scrollingElement.scrollWidth>W||document.scrollingElement.scrollHeight>H) problems.push('the page scrolls');
+  return problems.join(', ');
+})()`;
+async function everySize(page,step,name) {
+  const problems=[];
+  for (let width=320; width<=1440; width+=step) for (let height=320; height<=1220; height+=step) {
+    await page.cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
+    const found=await page.evaluate(FITS);
+    if (found) problems.push(width+'x'+height+': '+found);
+  }
+  assert.deepEqual(problems,[],name+': every size fits');
+}
 
 async function open(screen) {
   const page=await chromium.page('',screen);
@@ -79,8 +111,9 @@ function common(found,{width,height}) {
 
 // Room on both sides: the table fills the height between the controls and
 // the score, with the opponent's score at the far end. Every control fits,
-// Install too, as a browser that offers installing shows it.
-async function sides(screen) {
+// Install too, as a browser that offers installing shows it, `perRow` to a
+// row.
+async function sides(screen,perRow) {
   const page=await open(screen);
   await page.evaluate("dispatchEvent(new Event('beforeinstallprompt'))");
   await page.wait("document.getElementById('install').getClientRects().length>0",'the install offer');
@@ -90,6 +123,7 @@ async function sides(screen) {
   assert.equal(found.menu,null,'no menu button');
   assert.ok(found.host&&found.host.right<=found.rink.left&&found.brand.right<=found.rink.left,'controls left of the table');
   assert.ok(found.controls.length>=8,'every control shows: '+found.controls.length);
+  assert.equal(found.per_row,perRow,'controls to a row at '+screen.width+'x'+screen.height);
   for (const control of found.controls) {
     assert.ok(within(control,screen.width,screen.height)&&control.right<=found.rink.left,'control on screen beside the table: '+JSON.stringify(control));
     assert.ok(!overlaps(control,found.status),'control clear of the status line: '+JSON.stringify({control,status:found.status}));
@@ -125,15 +159,31 @@ try {
   assert.ok(column.host&&column.host.left>=column.rink.right&&column.score.left>=column.rink.right,'controls and score beside the table');
   assert.ok(Math.abs(column.brand.right-column.host.right)<1.5,'the brand flush with the right edge of the controls: '+JSON.stringify([column.brand,column.host]));
 
-  await sides({width:1280,height:800,mobile:false});
-  await sides({width:844,height:390});
-  // A small phone turned sideways: the status line goes under the score, as
-  // the controls take their column's full height.
-  await sides({width:740,height:360});
+  await sides({width:1280,height:800,mobile:false},1);
+  // A phone turned sideways: the controls two to a row, taking their
+  // column's full height, and the status line under the score.
+  await sides({width:844,height:390},2);
+  await sides({width:740,height:360},2);
   // A dual-screen phone opened flat: in its own window, and under a
-  // browser's address bar.
-  await sides({width:1114,height:720});
-  await sides({width:1114,height:640});
+  // browser's address bar, with room for one to a row.
+  await sides({width:1114,height:720},1);
+  await sides({width:1114,height:640},1);
+
+  // Every size from 320 by 320 CSS pixels, a small phone's width and below a
+  // phone turned sideways, up to a large desktop window: nothing overlaps,
+  // leaves the screen or scrolls the page. Waiting, sides swapped, and in
+  // play, when Pause shows. A page lays itself out again as soon as it is
+  // read after a resize, so no size waits for a frame.
+  const every=await open({width:390,height:844});
+  await every.evaluate("dispatchEvent(new Event('beforeinstallprompt'))");
+  await everySize(every,60,'waiting');
+  await every.evaluate("document.getElementById('swap').click()");
+  await every.wait("document.documentElement.dataset.sides==='swapped'",'sides swapped');
+  await everySize(every,120,'sides swapped');
+  await every.evaluate("document.getElementById('swap').click()");
+  await every.evaluate("document.getElementById('table').dispatchEvent(new PointerEvent('pointerup',{pointerType:'touch',bubbles:true}))");
+  await every.wait("document.getElementById('pause').getClientRects().length>0",'in play');
+  await everySize(every,120,'in play');
 
   // The practice opponent's level: chosen in the controls, kept on the device.
   const desk=await open({width:1280,height:800,mobile:false});
@@ -173,7 +223,7 @@ try {
   await mirrored.evaluate("document.getElementById('swap').click()");
   await mirrored.wait("document.documentElement.dataset.sides==='normal'",'swapped back');
   assert.equal(await mirrored.evaluate("localStorage.getItem('air-hockey-sides')"),'normal');
-  console.log('Chromium layout: the table fills a phone\'s width with controls behind a menu, and the full height beside the controls and score on a tablet, a desktop and a phone turned sideways; the opponent level is chosen there and kept; the brand links to its maker, and the table and controls swap sides for the other hand');
+  console.log('Chromium layout: the table fills a phone\'s width with controls behind a menu, and the full height beside the controls and score on a tablet, a desktop and a phone turned sideways; the opponent level is chosen there and kept; the brand links to its maker, and the table and controls swap sides for the other hand; nothing overlaps or leaves the screen at any size from 320 by 320 to 1440 by 1220');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));
