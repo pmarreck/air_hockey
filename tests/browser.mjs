@@ -132,27 +132,28 @@ try {
   assert.notEqual(aimed[1],aimed[2],'the finger\'s lift moves the aim');
   await guest.wait(`window.wire.filter(p=>p.type==='input'&&p.values.length>10).at(-1).values.slice(-3).join()==='${aimed[2]},1'`,'the guest aims above its finger');
   // A mouse steers by hovering, with no press, its paddle on the table where
-  // it points. A press, and then a release, each hop the paddle: it goes up,
-  // and after a press comes down where the mouse is. Whether a release's
-  // paddle comes down depends on where the puck is (tests/steer.test.mjs).
+  // it points, and holding its button lifts the paddle. The press takes the
+  // mouse: while held, the paddle moves as far as the mouse does (see shift
+  // in web/table.mjs), and it comes down where it is when the button comes
+  // up.
   const newest=mark=>`window.wire.slice(${mark}).filter(p=>p.type==='input'&&p.values.length>10).map(p=>p.values.slice(-3).join())`;
-  // Every aim the guest sent since `mark`: each input of each packet.
-  const sent=mark=>`window.wire.slice(${mark}).filter(p=>p.type==='input').flatMap(p=>Array.from({length:p.values[2]},(_,i)=>p.values.slice(10+3*i,13+3*i).join()))`;
   const mouse={x:box.left+box.width*.3,y:box.top+box.height*.85};
   await guest.cdp('Input.dispatchMouseEvent',{type:'mouseMoved',...mouse});
-  const hovered=await guest.evaluate(`import('/table.mjs').then(({pointOn})=>{const [rect,x,y,type]=moves.at(-1);return [type,pointOn(rect,x,y,0,{width:1.22,height:2.34}).map(v=>Math.round(v*10000)).join()];})`);
-  assert.equal(hovered[0],'mouse');
-  await guest.wait(`${newest(0)}.at(-1)==='${hovered[1]},0'`,'the guest steers by hovering, its paddle on the table');
-  for (const type of ['mousePressed','mouseReleased']) {
-    const mark=await guest.evaluate('window.wire.length');
-    // The page stalls right after the press or release, in the same task and
-    // for longer than a hop lasts, as a busy phone might: the hop still goes
-    // out, each tick taking the paddle as it was at that tick's moment.
-    await guest.evaluate(`addEventListener('${type==='mousePressed'?'pointerdown':'pointerup'}',()=>{const end=performance.now()+300;while(performance.now()<end);},{once:true})`);
-    await guest.cdp('Input.dispatchMouseEvent',{type,...mouse,button:'left',clickCount:1});
-    await guest.wait(`${sent(mark)}.includes('${hovered[1]},1')`,`the ${type} hops the paddle up`);
-    if (type==='mousePressed') await guest.wait(`${newest(mark)}.at(-1)==='${hovered[1]},0'`,'and the press\'s paddle comes down where the mouse is');
-  }
+  const [kind,hovered,moved]=await guest.evaluate(`import('/table.mjs').then(({pointOn,shift})=>{
+    const [rect,x,y,type]=moves.at(-1), world={width:1.22,height:2.34,mallet:.101}, aim=pointOn(rect,x,y,0,world);
+    return [type,...[aim,shift(rect,aim,40,0,0,world)].map(at=>at.map(v=>Math.round(v*10000)).join())];
+  })`);
+  assert.equal(kind,'mouse');
+  await guest.wait(`${newest(0)}.at(-1)==='${hovered},0'`,'the guest steers by hovering, its paddle on the table');
+  let mark=await guest.evaluate('window.wire.length');
+  await guest.cdp('Input.dispatchMouseEvent',{type:'mousePressed',...mouse,button:'left',clickCount:1});
+  await guest.wait(`document.pointerLockElement?.id==='table' && ${newest(mark)}.at(-1)==='${hovered},1'`,'the press lifts the paddle and takes the mouse');
+  // A move of 40 CSS pixels to the right, held, as the mouse reports it.
+  await guest.cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:mouse.x+40,y:mouse.y,button:'left',buttons:1});
+  await guest.wait(`${newest(mark)}.at(-1)==='${moved},1'`,'the taken mouse moves the lifted paddle as far as it moves');
+  mark=await guest.evaluate('window.wire.length');
+  await guest.cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x:mouse.x+40,y:mouse.y,button:'left',clickCount:1});
+  await guest.wait(`${newest(mark)}.at(-1)==='${moved},0'`,'and the release sets it down there');
   // Chrome only animates the foreground tab; the lockstep pump runs on a timer.
   await host.cdp('Page.bringToFront');
   const started=await host.evaluate(`window.wire.find(p=>p.type==='start')`);
@@ -184,6 +185,17 @@ try {
   await host.evaluate("document.getElementById('pause').click()");
   await guest.wait("document.getElementById('pause').textContent==='Pause' && !document.getElementById('status').textContent.startsWith('The other player paused')",'the guest sees the host resume');
   await host.wait(`${sentTick}>${frozen}+30`,'the match goes on');
+  // The guest's mouse lets go of the table, as Esc makes it: the match pauses
+  // for both. A press on the table takes the mouse again and plays on.
+  for (const type of ['mousePressed','mouseReleased']) await guest.cdp('Input.dispatchMouseEvent',{type,...mouse,button:'left',clickCount:1});
+  await guest.wait("document.pointerLockElement?.id==='table'",'the guest\'s press takes the mouse again');
+  await guest.evaluate('document.exitPointerLock()');
+  await host.wait("document.getElementById('status').textContent==='The other player paused the match.'",'letting go of the mouse pauses the match for both');
+  await guest.wait("document.getElementById('status').textContent==='Paused. Tap the table to play on.' && !document.pointerLockElement",'the guest is told how to play on');
+  const held=await host.evaluate(sentTick);
+  for (const type of ['mousePressed','mouseReleased']) await guest.cdp('Input.dispatchMouseEvent',{type,...mouse,button:'left',clickCount:1});
+  await host.wait(`!document.getElementById('status').textContent.startsWith('The other player paused') && ${sentTick}>${held}+30`,'a press on the table plays on for both');
+  await guest.wait("document.pointerLockElement?.id==='table'",'with the mouse taken');
   // Either player's air switch turns the table's air off for both, and the
   // other player hears about it; flipped back, the air returns for both.
   const airOn="document.getElementById('air').getAttribute('aria-checked')";
@@ -381,7 +393,7 @@ try {
   await guest.evaluate("document.getElementById('inside-reset').click();document.getElementById('inside-back').click()");
   await guest.wait("document.documentElement.dataset.inside==='closed' && document.getElementById('setting-slope').value==='0'",'reset to defaults');
   assert.deepEqual(errors,[]);
-  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, a mouse steering by hovering and hopping its paddle, either player pausing and resuming for both, turning the air off and on and ending the game for both, the guest asking for a rematch on the host\'s new table, Rematch over the table\'s middle, the host\'s tally of games won reaching the guest and reset by the host alone, and offline practice against “HI” that waits for a tap and pauses, with Rematch and a tally, the note from the scoreboard only outside of play, help, and Look inside: pausing a game and ending it, the host\'s settings reaching the guest read-only, and a practice table changed, drawn, kept and reset');
+  console.log('Chromium: mobile layout, QR install landing, two WebRTC peers in lockstep over injected delay and loss with matching checksums, touch, a mouse steering by hovering, lifting its paddle while held and moving it once taken, either player pausing and resuming for both, the mouse letting go pausing for both and a press on the table playing on, turning the air off and on and ending the game for both, the guest asking for a rematch on the host\'s new table, Rematch over the table\'s middle, the host\'s tally of games won reaching the guest and reset by the host alone, and offline practice against “HI” that waits for a tap and pauses, with Rematch and a tally, the note from the scoreboard only outside of play, help, and Look inside: pausing a game and ending it, the host\'s settings reaching the guest read-only, and a practice table changed, drawn, kept and reset');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

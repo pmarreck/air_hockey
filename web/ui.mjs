@@ -88,5 +88,7 @@ export async function mountInterface({wasm, root, flags, handlers}) {
     rematch: () => send(21),
     // The host's tally of games won, which this guest shows.
     tally: ([red, blue]) => send(22, w => w.u64(red).u64(blue)),
+    // This player's mouse took the table, or let go of it.
+    grabbed: on => send(23, w => w.bool(on)),
   });
 }

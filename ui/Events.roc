@@ -47,6 +47,10 @@ Events :: [].{
 
 		## The host's tally of games won, red then blue, which a guest shows.
 		Tallied(U64, U64),
+
+		## This player's mouse took the table (True), with a press on it, or
+		## let go of it (False), as Esc makes it, while it held the table.
+		Grabbed(Bool),
 	]
 
 	## Where a check for a newer build stands. `Ready` means a new build has
@@ -117,6 +121,7 @@ Events :: [].{
 				(blue, _) = wire(after_red.u64())?
 				Ok(Tallied(red, blue))
 			}
+			23 => one_bool(rest).map_ok(|on| Grabbed(on))
 
 			_ => Err(UnknownEvent)
 		}

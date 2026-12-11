@@ -142,7 +142,8 @@ export function table(canvas) {
   const target=(clientX,clientY,side,world,above)=>pointOn(canvas.getBoundingClientRect(),clientX,clientY,side,world,above);
   // Whether a pointer is over the rink as drawn.
   const over=(clientX,clientY)=>onTable(canvas.getBoundingClientRect(),clientX,clientY);
-  return {render,target,over};
+  const moveBy=(aim,dx,dy,side,world)=>shift(canvas.getBoundingClientRect(),aim,dx,dy,side,world);
+  return {render,target,over,moveBy};
 }
 
 // Where on the table, in meters, a press at (clientX, clientY) puts the
@@ -158,6 +159,18 @@ export function pointOn(rect,clientX,clientY,side,world,above=0) {
   if (side===0) {x=W-x;y=H-y;}
   const boundary = (n,max) => Math.max(0,Math.min(n,max));
   return [boundary((x-left)/width*world.width,world.width),boundary((y-top)/height*world.height,world.height)];
+}
+
+// Where a move of (dx, dy) CSS pixels takes a paddle aimed at `aim`, in
+// meters, for a rink drawn in `rect`: as far as a pointer moving over the
+// rink would carry it, seen from the player's own end, and no farther than
+// the paddle can go, its own half inside the walls, so a move back carries
+// it back at once. Side 1 plays the south half.
+export function shift(rect,aim,dx,dy,side,world) {
+  const scale=Math.min(rect.width/W,rect.height/H), turn=side===0?-1:1, m=world.mallet, half=world.height/2;
+  const clamp=(v,low,high)=>Math.max(low,Math.min(v,high));
+  const x=clamp(aim[0]+turn*dx/scale/width*world.width,m,world.width-m), y=aim[1]+turn*dy/scale/height*world.height;
+  return [x,side ? clamp(y,half+m,world.height-m) : clamp(y,m,half-m)];
 }
 
 // Whether (clientX, clientY) is over the rink drawn in `rect`, rails and all,

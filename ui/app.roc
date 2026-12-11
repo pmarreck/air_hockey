@@ -148,6 +148,7 @@ apply = |model, event|
 			}
 
 		Paused(on) => (Play.pausing(model, on, "The other player paused the match."), [])
+		Grabbed(on) => if (on) Play.play_on(model) else Play.hold(model)
 		Ended => (if (model.connected) Play.ended(model, "The other player") else model, [])
 		Air(on) => (Play.aired(model, on), [])
 		Hosted(list) => ({ ..model, table: Host(Settings.from_list(list)) }, [])

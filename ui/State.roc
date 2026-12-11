@@ -11,7 +11,7 @@ State :: [].{
 
 	## The status line while a match is in play.
 	helps : Str
-	helps = "Drag on your half to move your paddle; lift your finger to lift it over the puck."
+	helps = "Steer your paddle on your half; lift your finger, or hold the mouse button, to lift it over the puck."
 
 	## A practice match waits at its first tick until a tap on the table
 	## starts it. The practice opponent is “HI”, and not an AI.

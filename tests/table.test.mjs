@@ -2,13 +2,42 @@
 // from it, toward the other player, so it shows past the fingertip.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {onTable, pointOn} from '../web/table.mjs';
+import {onTable, pointOn, shift} from '../web/table.mjs';
+import {newCore} from './site.mjs';
 
 // The rink drawn at one CSS pixel per drawing unit: its 430 by 780 units,
 // with the playing surface 31 units in from the left and top, 368 by 718.
 const rect = {left: 0, top: 0, width: 430, height: 780}, world = {width: 1.22, height: 2.34};
 const metersY = drawn => (drawn - 31) / 718 * 2.34;
 const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${what}: ${a} against ${b}`);
+
+// The default table from the shipped core: 1.22 by 2.34 m, a puck 111 mm
+// and a paddle 202 mm across.
+const table = newCore().newMatch().world, m = .101;
+test('the world gives the puck\'s and the paddle\'s radii in meters', () => {
+  assert.ok(Math.abs(table.mallet - m) < 1e-12 && Math.abs(table.puck - .0555) < 1e-12, `${table.puck}, ${table.mallet}`);
+});
+
+// A captured mouse moves the paddle by the mouse's own motion, as far as a
+// pointer moving over the rink would, and holds it where it can reach.
+test('a captured mouse moves the paddle as far as a pointer over the rink would, from either end', () => {
+  const from = [.61, 1.8];
+  const meters = ([dx, dy]) => [dx / 368 * 1.22, dy / 718 * 2.34];
+  const [x, y] = shift(rect, from, 20, -30, 1, table), [mx, my] = meters([20, -30]);
+  near(x, .61 + mx, 'the host: right on the screen');
+  near(y, 1.8 + my, 'and up it, toward the other end');
+  const [gx, gy] = shift(rect, [.61, .5], 20, -30, 0, table);
+  near(gx, .61 - mx, 'the guest sees the table turned around');
+  near(gy, .5 - my, 'and up its screen is toward the host');
+  near(shift({...rect, width: 860, height: 1560}, from, 40, 0, 1, table)[0], .61 + mx, 'twice the size, twice the pixels');
+});
+
+test('a captured mouse holds the paddle on its own half, inside the walls, so a move back carries it back at once', () => {
+  near(shift(rect, [.61, 1.8], 0, -1000, 1, table)[1], 1.17 + m, 'the host stops a paddle\'s radius past the middle');
+  near(shift(rect, [.61, 1.8], -1000, 0, 1, table)[0], m, 'and at the west wall');
+  near(shift(rect, [.61, .5], 0, -1000, 0, table)[1], 1.17 - m, 'the guest stops before the middle too');
+  near(shift(rect, shift(rect, [.61, 1.8], 0, -1000, 1, table), 0, 10, 1, table)[1], 1.17 + m + 10 / 718 * 2.34, 'back at once');
+});
 
 test('a mouse or pen points where it is', () => {
   const [x, y] = pointOn(rect, 215, 600, 1, world);

@@ -36,8 +36,14 @@ Play :: [].{
 	pause : State.Model -> (State.Model, List(Effect.Effect(msg)))
 	pause = |model| (pausing(model, !model.paused, paused_note), [paused(!model.paused)])
 
+	## A paused game plays on, for both players, as Play does, when it could:
+	## a press on the table took this player's mouse.
+	play_on : State.Model -> (State.Model, List(Effect.Effect(msg)))
+	play_on = |model| if (model.paused and in_play({ ..model, paused: Bool.False })) pause(model) else (model, [])
+
 	## Something this player opened over the table pauses a game in play, for
-	## both players, as Pause does.
+	## both players, as Pause does; so does this player's mouse letting go of
+	## the table.
 	hold : State.Model -> (State.Model, List(Effect.Effect(msg)))
 	hold = |model| if (in_play(model)) (pausing(model, Bool.True, paused_note), [paused(Bool.True)]) else (model, [])
 
@@ -96,13 +102,28 @@ Play :: [].{
 }
 
 paused_note : Str
-paused_note = "Paused. Play on when you are ready."
+paused_note = "Paused. Tap the table to play on."
 
 paused : Bool -> Effect.Effect(msg)
 paused = |on| Effect.send("air/pause", Wire.writer({}).bool(on).done())
 
 friend : State.Model
 friend = { ..State.initial("0\no\nu"), mode: Hosting, loaded: Bool.True, connected: Bool.True, paused: Bool.False, red: 3, blue: 2 }
+
+args : List(Effect.Effect(msg)) -> List(List(U8))
+args = |effects| effects.map(|effect| Effect.identity(effect).args)
+
+expect {
+	# The mouse letting go of the table pauses a game in play, for both, as
+	# Pause does, and a press on the table plays on. Neither does anything
+	# to a game paused already, one in play, or one over.
+	(held, effects) = Play.hold(friend)
+	(again, more) = Play.play_on(held)
+	pausing = held.paused and held.status == paused_note and ids(effects) == ["air/pause"] and args(effects) == [Wire.writer({}).bool(Bool.True).done()]
+	playing_on = !again.paused and again.status == friend.status and ids(more) == ["air/pause"] and args(more) == [Wire.writer({}).bool(Bool.False).done()]
+	quiet = Play.hold(held).1.len() == 0 and Play.play_on(friend).1.len() == 0 and Play.play_on({ ..held, over: Bool.True }).1.len() == 0
+	pausing and playing_on and quiet
+}
 
 ids : List(Effect.Effect(State.Msg)) -> List(Str)
 ids = |effects| effects.map(|effect| Effect.identity(effect).id)

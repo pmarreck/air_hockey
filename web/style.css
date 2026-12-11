@@ -70,6 +70,10 @@ button {
   cursor: pointer; touch-action: manipulation;
 }
 button:hover, button:focus-visible { background: #3c4f62; }
+/* A desktop's mouse or trackpad pauses with Esc, which lets go of the mouse
+   the game took (see web/app.mjs), and a click on the table plays on: no
+   Pause button. */
+@media (hover: hover) and (pointer: fine) { #pause { display: none; } }
 button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .scoreboard {
   grid-area: score; justify-self: center; align-self: center;

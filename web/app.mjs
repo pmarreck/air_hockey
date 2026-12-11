@@ -13,7 +13,7 @@ import {sounds} from './sounds.mjs';
 import {tableAudio} from './audio.mjs';
 import {LEVEL_NAMES,opponent} from './opponent.mjs';
 import {differentBuilds} from './protocol.mjs';
-import {hopping,steering,touches} from './steer.mjs';
+import {steering} from './steer.mjs';
 import {table} from './table.mjs';
 import {mountInterface} from './ui.mjs';
 
@@ -147,7 +147,7 @@ function configureChannels({control,inputs},role) {
   };
   link=lockstepLink({role,core:createCore(core,coreMath),now:()=>performance.now(),sendControl,sendInput,onState,
     settings:role==='host'?tableSettings:[],
-    onPaused:on=>{paused=on;ui.paused(on);},
+    onPaused:on=>{paused=on;ui.paused(on);if(on)letGo();},
     onEnded:()=>{freshMatch(played); ui.ended();},
     onRematch:()=>ui.rematch(), onTally:wins=>ui.tally(wins),
     onStarted:({settings})=>{freshMatch(settings); ready=true; if (role==='guest') ui.matchSettings(settings); connected();}});
@@ -168,18 +168,10 @@ function configureChannels({control,inputs},role) {
   const begin=()=>{
     if (link!==ownLink || control.readyState!=='open' || inputs.readyState!=='open') return;
     link.open();
-    // Each tick takes the paddle as it was at that tick's moment, so a hop
-    // still goes out when the page stalls for longer than the hop lasts.
-    let pumped=performance.now();
     pumpTimer=setInterval(()=>{
-      const t=performance.now(), since=pumped, from=paced;
-      pumped=t;
-      const shown=link.pump(fraction=>{
-        hover(since+fraction*(t-since));
-        const to=input, direct=from[2]||to[2];
-        return switched(direct?to:[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]);
-      });
-      if (shown?.advanced) paced=input;
+      const from=paced, to=input, direct=from[2]||to[2];
+      const shown=link.pump(fraction=>switched(direct?to:[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]));
+      if (shown?.advanced) paced=to;
     },4);
   };
   control.addEventListener('open',begin,{once:true});
@@ -281,6 +273,7 @@ const handlers={
   air() { airSwitch^=1; },
   pause(on) {
     paused=on;
+    if (on) letGo();
     if (mode!=='practice') link?.setPaused(on);
   },
   swap(on) {
@@ -380,28 +373,39 @@ document.addEventListener('close',event=>{
 // web/table.mjs). A mouse or pen points where it is.
 const FINGER=36;
 const aimAt=event=>rink.target(event.clientX,event.clientY,side,state.world,event.pointerType==='touch'?FINGER:0);
-// A mouse, a trackpad's included, steers by hovering over the table, and its
-// press and its release each hop the paddle (see hopping in web/steer.mjs).
-// HOP is how long a hop stays up, in ms, a number to tune by playing. A
-// release's paddle comes down only with CLEAR meters to spare around the puck,
-// against the puck the player sees.
-const HOP=150, CLEAR=.01, hops=hopping(HOP);
-// The mouse's aim, while the mouse steers, and whether its button is down.
+// A mouse, a trackpad's included, steers by hovering over the table, and
+// holding its left button lifts the paddle, which comes down where the mouse
+// is when the button comes up. A press on the table takes the mouse (pointer
+// lock): the pointer hides and stays on the table, and the paddle moves as
+// far as the mouse does, held where it can reach (see shift in
+// web/table.mjs). Esc, or anything else that lets go of the mouse during
+// play, pauses, and a press on the table takes it again and plays on. When
+// play stops for another reason the game lets go of the mouse itself, so the
+// pointer can reach the controls.
 let hovered=null, pressed=false;
-function hover(now=performance.now()) {
-  if (hovered && state) input=[...hovered,hops.up(now,touches(hovered,state.puck,state.world,side,CLEAR))?1:0];
-}
-// A waiting or paused practice match starts on a mouse press, or as a finger
-// lifts: an iPhone lets a page start sound only from a quick tap, never from
+const held=()=>document.pointerLockElement===canvas, letGo=()=>{ if (held()) document.exitPointerLock(); };
+// Whether there is a game to take the mouse for: practice, or a match with a
+// friend under way, and not over.
+const playable=()=>state && !finished(state) && (mode==='practice' || !!link);
+function aim() { if (hovered) input=[...hovered,pressed?1:0]; }
+// A press on the table plays on a paused game, as Play does, and starts a
+// practice match waiting for one: a mouse's as it goes down, a finger's as it
+// lifts. An iPhone lets a page start sound only from a quick tap, never from
 // a drag, so the touch that starts play should be one.
-function begin() { if (state && mode==='practice' && paused) { paused=false; ui.paused(false); } }
+function begin() { if (paused && playable()) ui.grabbed(true); }
 canvas.addEventListener('pointerdown',event=>{
   if (!state) return;
   if (event.pointerType==='mouse') {
+    if (event.button!==0 || !held() && !rink.over(event.clientX,event.clientY)) return;
+    // A taken mouse is the table's already, and refuses a capture.
+    if (!held()) {
+      canvas.setPointerCapture(event.pointerId);
+      hovered=aimAt(event);
+      // Some browsers return no promise, and one refused leaves hovering.
+      if (playable()) canvas.requestPointerLock()?.catch(()=>{});
+    }
     begin();
-    if (event.button!==0 || !rink.over(event.clientX,event.clientY)) return;
-    canvas.setPointerCapture(event.pointerId);
-    hovered=aimAt(event); pressed=true; hops.press(performance.now()); hover();
+    pressed=true; aim();
     return;
   }
   hovered=null;
@@ -412,13 +416,21 @@ canvas.addEventListener('pointerdown',event=>{
   input=aimAt(event);
 });
 canvas.addEventListener('pointermove',event=>{
-  if (event.pointerType==='mouse') { if (state && (pressed || rink.over(event.clientX,event.clientY))) { hovered=aimAt(event); hover(); } }
+  if (event.pointerType==='mouse') {
+    if (!state) return;
+    if (held()) { if (hovered) hovered=rink.moveBy(hovered,event.movementX,event.movementY,side,state.world); }
+    else if (pressed || rink.over(event.clientX,event.clientY)) hovered=aimAt(event);
+    aim();
+  }
   else if (pointer.steers(event.pointerId)) input=aimAt(event);
 });
+document.addEventListener('pointerlockchange',()=>{ if (!held()) ui?.grabbed(false); });
 // With no finger on the table the paddle lifts where it is; it comes down
 // where the finger next touches.
 for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,event=>{
-  if (event.pointerType==='mouse') { if (pressed) { pressed=false; hops.release(performance.now()); hover(); } }
+  // A browser may end the capture as it takes the mouse: only the button ends
+  // a press.
+  if (event.pointerType==='mouse') { if (pressed && event.type!=='lostpointercapture') { pressed=false; aim(); } }
   else if (pointer.up(event.pointerId)) input=[input[0],input[1],1];
 });
 canvas.addEventListener('pointerup',event=>{ if (event.pointerType!=='mouse') begin(); });
@@ -443,7 +455,6 @@ function frame(now) {
     // speed instead of jumping on the first tick and standing still after.
     // A lifted paddle, or one coming down, aims straight at the finger: the
     // in-between aims that smooth a dragged paddle would set it down early.
-    hover();
     const ticks=Math.floor(debt/duration), from=paced, direct=from[2]||input[2];
     for (let n=1; n<=ticks; n++) {
       const aim=n===ticks||direct?input:[lerp(from[0],input[0],n/ticks),lerp(from[1],input[1],n/ticks)];
@@ -458,6 +469,7 @@ function frame(now) {
     debt-=ticks*duration;
   }
   if (state) rink.render(state,side);
+  if (state && finished(state)) letGo();
   if (audio.heard()!==heardShown) document.documentElement.dataset.heard=heardShown=audio.heard();
   const stuck=audio.stuck();
   if (tapSound.hidden===stuck) tapSound.hidden=!stuck;

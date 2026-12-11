@@ -223,7 +223,22 @@ try {
   await mirrored.evaluate("document.getElementById('swap').click()");
   await mirrored.wait("document.documentElement.dataset.sides==='normal'",'swapped back');
   assert.equal(await mirrored.evaluate("localStorage.getItem('air-hockey-sides')"),'normal');
-  console.log('Chromium layout: the table fills a phone\'s width with controls behind a menu, and the full height beside the controls and score on a tablet, a desktop and a phone turned sideways; the opponent level is chosen there and kept; the brand links to its maker, and the table and controls swap sides for the other hand; nothing overlaps or leaves the screen at any size from 320 by 320 to 1440 by 1220');
+
+  // Desktop mode, a mouse and no touch: no Pause button. A click on the
+  // table starts practice and takes the mouse; the mouse letting go, as Esc
+  // makes it, pauses, and a click on the table plays on.
+  const desktop=await open({width:1280,height:800,mobile:false,touch:false});
+  await desktop.cdp('Page.bringToFront');
+  const at=await desktop.evaluate("(r=>({x:r.left+r.width/2,y:r.top+r.height*.8}))(document.getElementById('table').getBoundingClientRect())");
+  const click=async()=>{ for (const type of ['mousePressed','mouseReleased']) await desktop.cdp('Input.dispatchMouseEvent',{type,...at,button:'left',clickCount:1}); };
+  await click();
+  await desktop.wait("document.pointerLockElement?.id==='table' && document.getElementById('practice').hidden && !document.getElementById('pause').hidden",'a click starts practice and takes the mouse');
+  assert.equal(await desktop.evaluate("document.getElementById('pause').getClientRects().length"),0,'no Pause button on a desktop');
+  await desktop.evaluate('document.exitPointerLock()');
+  await desktop.wait("document.getElementById('status').textContent==='Paused. Tap the table to play on.'",'letting go of the mouse pauses');
+  await click();
+  await desktop.wait("document.pointerLockElement?.id==='table' && !document.getElementById('status').textContent.startsWith('Paused')",'a click on the table plays on');
+  console.log('Chromium layout: the table fills a phone\'s width with controls behind a menu, and the full height beside the controls and score on a tablet, a desktop and a phone turned sideways; the opponent level is chosen there and kept; the brand links to its maker, and the table and controls swap sides for the other hand; nothing overlaps or leaves the screen at any size from 320 by 320 to 1440 by 1220; a desktop has no Pause button, its mouse taken by a click on the table and pausing as it lets go');
 } finally {
   await chromium.close();
   await new Promise(resolve=>server.close(resolve));

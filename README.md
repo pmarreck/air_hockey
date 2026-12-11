@@ -21,18 +21,21 @@ on a desktop when the table has focus. Under a finger the paddle rides just
 above your fingertip, toward the other player, so your finger does not hide
 it; near your own end it comes back under your finger, so you can still reach
 the end wall. With a mouse or trackpad, no press is needed: the paddle follows
-the pointer anywhere over the table. Press the button and the paddle hops: it
-lifts, and a moment later comes down where the pointer is, catching the puck
-under its rim if it lands on it. Release the button and it hops again,
-letting go of the puck and coming down only where the puck is not. The first
-player to seven wins, unless
+the pointer anywhere over the table. Hold the button down and the paddle
+lifts; let go and it comes down where the pointer is. A click on the table
+takes the mouse for the game (pointer lock): the pointer hides and stays on
+the table, and the paddle moves as far as the mouse does, stopping at the
+walls and the middle line. Press Esc to let go of the mouse, which pauses
+the game; click the table to play on. The first player to seven wins, unless
 you change that under **Look inside**. “HI”
 has four levels: Easy, Medium, Hard and Pro. Easier levels
 react later and move their paddle more slowly; Pro plays at full strength.
 At the start and after each goal it holds back for a second and a half,
 guarding its goal, so you can get into place. Once a game is under way,
-**Pause** takes the place of **Practice** and stops the table; in a match
-with a friend, either player can pause or resume for both. The **Air**
+**Pause** takes the place of **Practice** and stops the table, and a tap on
+the table plays on; in a match with a friend, either player can pause or
+resume for both. With a mouse or trackpad as the main pointer, as on a
+desktop, Esc pauses instead and there is no Pause button. The **Air**
 switch turns off the table's air: the blower spins down over a second and the
 puck drags to a stop. Either player can flip it while the puck is in play,
 and the air stays off until one of them flips it back. **Swap
@@ -220,7 +223,7 @@ confirmed frames, so a late network burst during its spin-up cannot report
 it going off or replace the status of a pause, pairing codes
 from real browsers' descriptions, QR round trips, the practice opponent's
 levels, lifting, landing and carrying, a finger's paddle shown above the
-fingertip, a mouse's hops, the air switch, and tables with changed
+fingertip, a taken mouse's moves held to the paddle's half, the air switch, and tables with changed
 settings: each setting's effect, a minute of play on tables at the ranges'
 corners, every puck fitting the goals, and a resting puck always within a
 paddle's reach. On Linux it then drives headless Chromium, as a sandboxed Nix build that
@@ -228,7 +231,10 @@ Mechatron Prime runs too:
 
 - two phone-sized tabs pair and play in lockstep over injected delay and loss
   with matching checksums, the guest steering by touch, its paddle above its
-  finger, and by hovering a mouse, whose press and release hop the paddle;
+  finger, and by a mouse: hovering, lifting the paddle while its button is
+  held, and moving the paddle by its own motion once a press takes it; the
+  mouse letting go pausing the match for both, and a press on the table
+  playing on;
   the host's table settings reaching the guest, who
   sees them read-only, the guest ending the game from Look inside and
   asking for a rematch, Rematch over the middle of the table, the next game
@@ -242,7 +248,10 @@ Mechatron Prime runs too:
   a row on a phone turned sideways, one to a row otherwise), and the
   wordmark on its two lines in its three colors; then every size from 320
   by 320 to 1440 by 1220 CSS pixels, waiting, sides swapped and in play,
-  with nothing overlapping, leaving the screen or scrolling the page;
+  with nothing overlapping, leaving the screen or scrolling the page; and on
+  a desktop, with a mouse and no touch, no Pause button, a click on the
+  table starting practice and taking the mouse, its letting go pausing, and
+  a click playing on;
 - an installed copy updating itself to a newly served build;
 - two pages pairing by camera alone, through Chromium's fake camera;
 - each sound audible, unclipped, louder for harder hits and placed left to
