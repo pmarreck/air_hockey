@@ -55,8 +55,8 @@ a.wordmark { color: inherit; text-decoration: none; }
 a.wordmark:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 /* A phone held upright has no sides to swap. */
 #swap { display: none; }
-/* AIR in the text's white, HOCKEY in blue, on one line. */
-.wordmark .product span { color: var(--blue); }
+/* AIR in the text's white, HOCKEY in red, on one line. */
+.wordmark .product span { color: var(--red); }
 #menu { grid-area: menu; align-self: center; }
 nav { display: grid; gap: 6px; }
 nav.closed { display: none; }
