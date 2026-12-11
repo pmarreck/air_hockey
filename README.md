@@ -214,8 +214,10 @@ copy of the physics, retired once the Roc core matched it bit for bit.
 `./test` builds the site with Nix, which runs the unit tests: the Roc core
 against recorded replay fixtures, lockstep peers over a simulated lossy network
 with desync repair, either player pausing, flipping the air or ending the
-match, either player asking for the next one on the same link, and the
-host's tally of games won reaching the guest, pairing codes
+match, either player asking for the next one on the same link, the
+host's tally of games won reaching the guest, and the air read only from
+confirmed frames, so a late network burst during its spin-up cannot report
+it going off or replace the status of a pause, pairing codes
 from real browsers' descriptions, QR round trips, the practice opponent's
 levels, lifting, landing and carrying, a finger's paddle shown above the
 fingertip, a mouse's hops, the air switch, and tables with changed

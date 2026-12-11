@@ -136,6 +136,8 @@ try {
   // and after a press comes down where the mouse is. Whether a release's
   // paddle comes down depends on where the puck is (tests/steer.test.mjs).
   const newest=mark=>`window.wire.slice(${mark}).filter(p=>p.type==='input'&&p.values.length>10).map(p=>p.values.slice(-3).join())`;
+  // Every aim the guest sent since `mark`: each input of each packet.
+  const sent=mark=>`window.wire.slice(${mark}).filter(p=>p.type==='input').flatMap(p=>Array.from({length:p.values[2]},(_,i)=>p.values.slice(10+3*i,13+3*i).join()))`;
   const mouse={x:box.left+box.width*.3,y:box.top+box.height*.85};
   await guest.cdp('Input.dispatchMouseEvent',{type:'mouseMoved',...mouse});
   const hovered=await guest.evaluate(`import('/table.mjs').then(({pointOn})=>{const [rect,x,y,type]=moves.at(-1);return [type,pointOn(rect,x,y,0,{width:1.22,height:2.34}).map(v=>Math.round(v*10000)).join()];})`);
@@ -143,8 +145,12 @@ try {
   await guest.wait(`${newest(0)}.at(-1)==='${hovered[1]},0'`,'the guest steers by hovering, its paddle on the table');
   for (const type of ['mousePressed','mouseReleased']) {
     const mark=await guest.evaluate('window.wire.length');
+    // The page stalls right after the press or release, in the same task and
+    // for longer than a hop lasts, as a busy phone might: the hop still goes
+    // out, each tick taking the paddle as it was at that tick's moment.
+    await guest.evaluate(`addEventListener('${type==='mousePressed'?'pointerdown':'pointerup'}',()=>{const end=performance.now()+300;while(performance.now()<end);},{once:true})`);
     await guest.cdp('Input.dispatchMouseEvent',{type,...mouse,button:'left',clickCount:1});
-    await guest.wait(`${newest(mark)}.includes('${hovered[1]},1')`,`the ${type} hops the paddle up`);
+    await guest.wait(`${sent(mark)}.includes('${hovered[1]},1')`,`the ${type} hops the paddle up`);
     if (type==='mousePressed') await guest.wait(`${newest(mark)}.at(-1)==='${hovered[1]},0'`,'and the press\'s paddle comes down where the mouse is');
   }
   // Chrome only animates the foreground tab; the lockstep pump runs on a timer.
@@ -194,7 +200,7 @@ try {
   // and can end it there, for both. The host changes the table, the guest
   // asks for a rematch on the same link, and plays the host's new table.
   await guest.evaluate("document.getElementById('look-inside').click()");
-  await host.wait("document.getElementById('status').textContent==='The other player paused the match.'",'looking inside pauses the match for both');
+  await until(()=>host.evaluate("document.getElementById('status').textContent"),text=>text==='The other player paused the match.','looking inside pauses the match for both');
   await guest.wait("document.documentElement.dataset.inside==='open' && !document.getElementById('inside-end').hidden && document.getElementById('setting-winning_score').disabled",'the guest looks inside: read-only, and End this game');
   await guest.evaluate("document.getElementById('inside-end').click()");
   const ended=status=>`document.getElementById('red-score').textContent==='0' && document.getElementById('blue-score').textContent==='0' && document.getElementById('status').textContent==='${status}' && document.getElementById('pause').hidden`;

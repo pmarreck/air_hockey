@@ -4,7 +4,7 @@
 // to it, and its effects arrive in `handlers`.
 import {build} from './build-info.mjs';
 import {createCore,fetchVerified,loadRocCore,loadRocModules} from './core-wasm.mjs';
-import {finished,HZ,reportScores} from './match.mjs';
+import {airReport,finished,HZ,reportScores} from './match.mjs';
 import {lockstepLink} from './lockstep.mjs';
 import {newPair} from './pairing.mjs';
 import {qrImage} from './qr.mjs';
@@ -76,19 +76,17 @@ document.documentElement.dataset.sides=swapped?'swapped':'normal';
 // until the core that makes matches has loaded.
 let state=null, input=null, paced=null, paused=true;
 // This player's air switch, 0 or 1, which travels with each aim: the air is
-// on while both players' switches agree. airOn is whether the air is on or
-// coming on, as the interface last heard it.
-let airSwitch=0, airOn=true, airLevel=1;
+// on while both players' switches agree. readAir tells the interface whether
+// the air is on or coming on, from each match's frames, starting on.
+const airTold=()=>airReport(on=>ui?.air(on));
+let airSwitch=0, readAir=airTold();
 const switched=aim=>[aim[0],aim[1],aim[2]?1:0,airSwitch];
-// Follow the state's air into the blower's sound and the interface's switch.
-// The air is on or coming on while its level is full or rising, off or going
-// off while it is empty or falling: the same on both devices, whoever flipped
-// the switch.
-function followAir() {
-  const air=state.air, on=air===1||air>airLevel?true:air===0||air<airLevel?false:airOn;
-  airLevel=air;
-  audio.air(air);
-  if (on!==airOn) { airOn=on; ui?.air(on); }
+// Follow the shown frame's air into the blower's sound and the interface's
+// switch: the same on both devices, whoever flipped the switch (see
+// airReport in web/match.mjs). A practice frame has no status: it is live.
+function followAir(frame={state}) {
+  audio.air(state.air);
+  readAir(frame);
 }
 let physics, rocModules;
 // A match with a friend starts, or ends early: either way the table shows a
@@ -97,7 +95,7 @@ let physics, rocModules;
 let played=[];
 function freshMatch(settings) {
   played=settings; state=physics.newMatch(settings); paused=false; waiting=false;
-  airSwitch=0; airOn=true; airLevel=1; input=paced=state.mallets[side];
+  airSwitch=0; readAir=airTold(); input=paced=state.mallets[side];
 }
 let last=performance.now(), debt=0;
 
@@ -106,7 +104,7 @@ const scored=()=>ui?.score(state.score,finished(state));
 function reset(role) {
   pair?.close(); pair=null; clearInterval(pumpTimer); pumpTimer=0; link=null; waiting=false;
   // A practice match waits for a tap on the table, as the game opens.
-  pointer=steering(); state=physics.newMatch(tableSettings); debt=0; cpu=null; paused=role==='practice'; airSwitch=0; airOn=true; airLevel=1;
+  pointer=steering(); state=physics.newMatch(tableSettings); debt=0; cpu=null; paused=role==='practice'; airSwitch=0; readAir=airTold();
   mode=role; side=role==='guest'?0:1; input=state.mallets[side]; paced=input;
   ready=role==='practice';
 }
@@ -139,7 +137,7 @@ function configureChannels({control,inputs},role) {
   const onState=shown=>{
     audio.play(sounds(state,shown.state,side));
     state=shown.state;
-    followAir();
+    followAir(shown);
     report(shown);
     const stalled=shown.status==='stalled';
     if (stalled!==waiting && !finished(state) && !paused) {
@@ -170,11 +168,18 @@ function configureChannels({control,inputs},role) {
   const begin=()=>{
     if (link!==ownLink || control.readyState!=='open' || inputs.readyState!=='open') return;
     link.open();
+    // Each tick takes the paddle as it was at that tick's moment, so a hop
+    // still goes out when the page stalls for longer than the hop lasts.
+    let pumped=performance.now();
     pumpTimer=setInterval(()=>{
-      hover();
-      const from=paced, to=input, direct=from[2]||to[2];
-      const shown=link.pump(fraction=>switched(direct?to:[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]));
-      if (shown?.advanced) paced=to;
+      const t=performance.now(), since=pumped, from=paced;
+      pumped=t;
+      const shown=link.pump(fraction=>{
+        hover(since+fraction*(t-since));
+        const to=input, direct=from[2]||to[2];
+        return switched(direct?to:[lerp(from[0],to[0],fraction),lerp(from[1],to[1],fraction)]);
+      });
+      if (shown?.advanced) paced=input;
     },4);
   };
   control.addEventListener('open',begin,{once:true});
@@ -383,8 +388,8 @@ const aimAt=event=>rink.target(event.clientX,event.clientY,side,state.world,even
 const HOP=150, CLEAR=.01, hops=hopping(HOP);
 // The mouse's aim, while the mouse steers, and whether its button is down.
 let hovered=null, pressed=false;
-function hover() {
-  if (hovered && state) input=[...hovered,hops.up(performance.now(),touches(hovered,state.puck,state.world,side,CLEAR))?1:0];
+function hover(now=performance.now()) {
+  if (hovered && state) input=[...hovered,hops.up(now,touches(hovered,state.puck,state.world,side,CLEAR))?1:0];
 }
 // A waiting or paused practice match starts on a mouse press, or as a finger
 // lifts: an iPhone lets a page start sound only from a quick tap, never from

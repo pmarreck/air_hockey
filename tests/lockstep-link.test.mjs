@@ -8,7 +8,7 @@ import {test} from 'node:test';
 
 const website = join(resolve(process.env.AIR_HOCKEY_PRODUCT), 'share', 'air-hockey', 'web');
 const asset = name => pathToFileURL(join(website, name));
-const [{createCore}, {lockstepLink, encodePacket, decodePacket, latency, delayFor, TICK_MS, WINDOW}, {older, differentBuilds}, {build}, {reportScores}] =
+const [{createCore}, {lockstepLink, encodePacket, decodePacket, latency, delayFor, TICK_MS, WINDOW}, {older, differentBuilds}, {build}, {reportScores, airReport}] =
   await Promise.all(['core-wasm.mjs', 'lockstep.mjs', 'protocol.mjs', 'build-info.mjs', 'match.mjs'].map(name => import(asset(name))));
 const coreMathModule = new WebAssembly.Module(await readFile(new URL(asset('core-math.wasm'))));
 const coreModule = new WebAssembly.Module(await readFile(new URL(asset('core.wasm'))));
@@ -100,6 +100,8 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} 
   const random = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
   const sessions = {}, sent = {host: [], guest: []}, controls = {host: [], guest: []}, queue = [];
   const heardPause = {host: [], guest: []}, started = {host: [], guest: []}, ended = {host: 0, guest: 0};
+  // Each frame shown, stamped with the clock, and when each pause was heard.
+  const frames = {host: [], guest: []}, heardAt = {host: [], guest: []};
   const rematches = {host: 0, guest: 0}, tallies = {host: [], guest: []};
   const deliver = (at, to, kind, data) => queue.push({at, to, kind, data});
   const links = {};
@@ -107,7 +109,9 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} 
     const other = role === 'host' ? 'guest' : 'host';
     const core = createCore(coreModule, coreMathModule);
     const capture = {...core, startSession: options => (sessions[role] = core.startSession(options))};
-    links[role] = lockstepLink({role, core: capture, now: () => clock, onPaused: on => heardPause[role].push(on),
+    links[role] = lockstepLink({role, core: capture, now: () => clock,
+      onPaused: on => { heardPause[role].push(on); heardAt[role].push(clock); },
+      onState: shown => frames[role].push({...shown, at: clock}),
       settings: role === 'host' ? settings : undefined, onStarted: info => started[role].push(info), onEnded: () => ended[role]++,
       onRematch: () => rematches[role]++, onTally: wins => tallies[role].push(wins),
       sendControl: m => { controls[role].push(m); deliver(clock + controlMs, other, 'control', JSON.parse(JSON.stringify(m))); },
@@ -127,7 +131,7 @@ function match({inputMs = () => 4, loss = 0, seed = 3, controlMs = 3, settings} 
     }
   };
   links.host.open(); links.guest.open();
-  return {links, sessions, sent, controls, heardPause, started, ended, rematches, tallies, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
+  return {links, sessions, sent, controls, heardPause, heardAt, frames, started, ended, rematches, tallies, run, setLatency(f) { latencyOf = f; }, get clock() { return clock; }};
 }
 
 test('the guest plays the host\'s settings, and both hear which they are', () => {
@@ -310,6 +314,40 @@ test('either player turns the air off for both, in step, and back on', () => {
   const [host, guest] = [checks(m.sent.host), checks(m.sent.guest)];
   const shared = [...host].filter(([tick]) => guest.has(tick));
   assert.ok(shared.length >= 8 && shared.every(([tick, digest]) => guest.get(tick) === digest), 'the checksums agree throughout');
+});
+
+test('the air is read from confirmed frames: off once, on once, and nothing after the other player pauses', () => {
+  // Inputs as the browser check sends them, 5 to 30 ms late and one in ten
+  // lost, then later still while the air spins back up, as on a busy network.
+  const m = match({inputMs: random => 5 + random() * 25, loss: .1, seed: 2, controlMs: 15});
+  m.run(1000);
+  m.links.guest.aim([.61, .34, 0, 1]);
+  m.run(2500);
+  m.links.guest.aim([.61, .34, 0, 0]);
+  m.run(100);
+  m.setLatency(random => 65 + random() * 25);
+  m.run(100);
+  m.links.guest.setPaused(true);
+  m.run(300);
+  m.setLatency(random => 5 + random() * 25);
+  m.run(1500);
+  const heard = m.heardAt.host[0];
+  const changes = frames => {
+    const found = [];
+    let at;
+    const read = airReport(on => found.push([on, at]));
+    for (const frame of frames) { at = frame.at; read(frame); }
+    return found;
+  };
+  // Mid-spin, a frozen frame can be ticks behind the predicted frame shown
+  // before it, so its lower level looks like the air going off. Read from
+  // every frame, such a change lands after the pause and would replace the
+  // host's status line, which says the other player paused.
+  const every = changes(m.frames.host.map(frame => ({...frame, status: 'live'})));
+  assert.ok(every.some(([, at]) => at > heard), 'every frame read, the air seems to change after the pause: ' + JSON.stringify({every, heard}));
+  const read = changes(m.frames.host);
+  assert.deepEqual(read.map(([on]) => on), [false, true], 'confirmed frames: off once, then on once');
+  assert.ok(read.every(([, at]) => at < heard), 'and nothing after the pause: ' + JSON.stringify({read, heard}));
 });
 
 test('the host raises the delay when latency grows and lowers it again when it recovers', () => {
