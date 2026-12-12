@@ -69,7 +69,7 @@ test('a link refuses another build and anything before a matching hello', () => 
   const other = lockstepLink({role: 'host', core, now: () => 0, sendControl: () => {}, sendInput: () => {}});
   assert.equal(other.receiveControl({type: 'hello', version: 'air-hockey/2:else', build: 'r40-abcdef'}), false);
   assert.deepEqual(other.mismatch, {ours: build.revision, theirs: 'r40-abcdef'});
-  assert.equal(link.receiveControl({type: 'hello', version: messages[0].version}), true);
+  assert.equal(link.receiveControl({type: 'hello', version: messages[0].version, build: build.revision}), true);
   assert.equal(link.receiveControl({type: 'start', delay: 99, settings: [], match: 1}), false, 'an impossible delay');
   assert.equal(link.receiveControl({type: 'start', delay: 2, match: 1}), false, 'no settings');
   assert.equal(link.receiveControl({type: 'start', delay: 2, settings: []}), false, 'no match number');
@@ -81,12 +81,25 @@ test('a link refuses another build and anything before a matching hello', () => 
   assert.deepEqual(link.pendingDelay, {delay: 4, from: 40});
 });
 
+// Players must run the very same build, not only the same rules: a change
+// the rules' fingerprint misses, such as a default or a library, would
+// otherwise pair unnoticed.
+test('a link refuses a build under another label, even with the same rules', () => {
+  const core = createCore(coreModule, coreMathModule), messages = [];
+  const link = lockstepLink({role: 'host', core, now: () => 0, sendControl: m => messages.push(m), sendInput: () => {}});
+  link.open();
+  const [{version}] = messages;
+  assert.equal(link.receiveControl({type: 'hello', version, build: 'r1-abcdef'}), false);
+  assert.deepEqual(link.mismatch, {ours: build.revision, theirs: 'r1-abcdef'});
+  assert.notEqual(version, 'air-hockey/2:' + build.compatibility, 'builds from before this rule refuse this one too');
+});
+
 test('a start message with settings that are not a short list of whole numbers ends the match', () => {
   for (const settings of ['7', [7.5], [NaN], new Array(65).fill(7), [1e7], [7, '111'], null]) {
     const core = createCore(coreModule, coreMathModule), sent = [];
     const link = lockstepLink({role: 'guest', core, now: () => 0, sendControl: m => sent.push(m), sendInput: () => {}});
     link.open();
-    assert.equal(link.receiveControl({type: 'hello', version: sent[0].version}), true);
+    assert.equal(link.receiveControl({type: 'hello', version: sent[0].version, build: build.revision}), true);
     assert.equal(link.receiveControl({type: 'start', delay: 2, settings, match: 1}), false, JSON.stringify(settings));
     assert.equal(link.started, false);
   }

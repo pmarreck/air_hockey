@@ -199,6 +199,7 @@
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           node ${./tests}/browser.mjs
+          node ${./tests}/builds.mjs
           node ${./tests}/layout.mjs
           node ${./tests}/update.mjs
           node ${./tests}/camera.mjs

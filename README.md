@@ -147,7 +147,14 @@ reach each other directly on one network. Browsers hide their local addresses
 behind random `.local` names that only devices on the same network can
 resolve over mDNS. If two devices cannot find or reach each other, the host
 says which of those went wrong within 15 seconds of taking the reply, using
-WebRTC's statistics.
+WebRTC's statistics. A reply scanned again, or a second tap on Connect, waits
+on the first.
+
+**The same build.** Two devices play only on the very same build. Each
+compares the other's build label, and a fingerprint of the rules (the core
+math, the Roc core and the lockstep and protocol modules), before playing,
+and tells its player whose game is out of date; that stays on screen when the
+other device leaves.
 
 **Deterministic lockstep.** Each device simulates the whole match at 120 ticks
 per second from the same inputs, so only inputs cross the network. Two data
@@ -264,6 +271,8 @@ Mechatron Prime runs too:
   a click playing on;
 - an installed copy updating itself to a newly served build;
 - two pages pairing by camera alone, through Chromium's fake camera;
+- a host paired with an older build saying whose game is out of date, and
+  still saying so after the connection drops;
 - each sound audible, unclipped, louder for harder hits and placed left to
   right, and the game silent until the first click and once sound is off; a
   first press on **Sound** plays the sound rather than turning it off; on a

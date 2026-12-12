@@ -1,8 +1,10 @@
 import {build} from './build-info.mjs';
 
-// Peers must run the same protocol and the same simulation bytes. The lockstep
-// link in web/lockstep.mjs compares this in its hello message.
-export const dialect = 'air-hockey/2:' + build.compatibility;
+// Peers must run the very same build. The lockstep link in web/lockstep.mjs
+// compares this dialect, which names the protocol and the simulation bytes,
+// and the build's label in its hello message. Version 3 is the first to
+// require the same label, so builds from before refuse it as well.
+export const dialect = 'air-hockey/3:' + build.compatibility;
 
 // Which of two builds is older, by the commit counts in their labels
 // (rN-abcdef): 'ours', 'theirs', or null when the labels cannot tell. A

@@ -112,6 +112,9 @@ try {
   await Promise.all([host.wait("document.getElementById('status').textContent.startsWith('Connected')",'host connection'),
     guest.wait("document.getElementById('status').textContent.startsWith('Connected')",'guest connection')]);
   await host.wait("document.getElementById('status').dataset.route==='host/host'",'direct ICE pair');
+  // Each page says hello once, though a guest's channels are open by the
+  // time it gets them: a second hello came with a pump timer nothing stopped.
+  for (const page of [host,guest]) assert.equal(await page.evaluate("window.wire.filter(p=>p.type==='hello').length"),1,'one hello from each page');
   // The guest's input packets carry its touch: targets other than its start,
   // in tenths of a millimeter, after the ten header values.
   const touched=`window.wire.some(p=>p.type==='input'&&p.values.slice(10).some((v,i)=>i%3<2&&v!==(i%3?3400:6100)))`;

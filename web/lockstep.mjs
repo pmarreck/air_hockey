@@ -174,7 +174,7 @@ export function lockstepLink({role, core, now, sendControl, sendInput, onState, 
     receiveControl(message) {
       const t = now();
       if (message?.type === 'hello') {
-        if (message.version !== dialect) {
+        if (message.version !== dialect || message.build !== build.revision) {
           mismatch = {ours: build.revision, theirs: typeof message.build === 'string' ? message.build.slice(0, 40) : null};
           return false;
         }

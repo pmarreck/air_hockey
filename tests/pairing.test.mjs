@@ -142,3 +142,45 @@ test('closing the pair while it connects stops waiting quietly', async t => {
   assert.equal(outcome.settled, true);
   assert.equal(pair.signal.aborted, true, 'the caller ignores an aborted attempt');
 });
+
+// One invite pairs one guest. A host scanning the reply again, or tapping
+// Connect twice, while the first connects or once it has, must not see an
+// error that reads as if hosting failed.
+test('a reply taken again while the host connects, or once it has, waits on the first', async t => {
+  const pair = setup(t, 'host');
+  await pair.host(() => {});
+  const first = watch(pair.accept(encodeDescription(ANSWER)));
+  const again = watch(pair.accept(encodeDescription(ANSWER)));
+  await settle();
+  const late = watch(pair.accept(encodeDescription(ANSWER)));
+  await settle();
+  assert.deepEqual([again.settled, late.settled], [false, false], 'still connecting');
+  FakePeer.last.become('connected');
+  await settle();
+  for (const outcome of [first, again, late]) assert.deepEqual(outcome, {settled: true, value: undefined});
+  assert.equal(await pair.accept(encodeDescription(ANSWER)), undefined, 'and once connected');
+});
+
+test('a reply taken again after the connection failed gives the reason it failed', async t => {
+  const pair = setup(t, 'host');
+  await pair.host(() => {});
+  const first = watch(pair.accept(encodeDescription(ANSWER)));
+  await settle();
+  t.mock.timers.tick(CONNECT_MS);
+  await settle();
+  assert.match(first.error?.message ?? '', NOT_FOUND);
+  await assert.rejects(pair.accept(encodeDescription(ANSWER)), error => NOT_FOUND.test(error.message));
+});
+
+test('a reply the browser refuses leaves the offer open for another', async t => {
+  const pair = setup(t, 'host');
+  await pair.host(() => {});
+  const peer = FakePeer.last;
+  peer.setRemoteDescription = async () => { delete peer.setRemoteDescription; throw new Error('Failed to set remote answer sdp'); };
+  await assert.rejects(pair.accept(encodeDescription(ANSWER)), /remote answer/);
+  const outcome = watch(pair.accept(encodeDescription(ANSWER)));
+  await settle();
+  peer.become('connected');
+  await settle();
+  assert.deepEqual(outcome, {settled: true, value: undefined});
+});

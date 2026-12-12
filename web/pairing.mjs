@@ -98,12 +98,14 @@ export function newPair(role,onChannels,onStatus) {
     if (!signal.aborted) showOffer(encodeDescription(peer.localDescription));
   }
   // The host takes the guest's reply code and connects. A code that cannot be
-  // read leaves the offer standing, so the host can scan again.
+  // read, or that the browser refuses, leaves the offer standing, so the host
+  // can scan again. One invite pairs one guest: a reply taken again, as when
+  // the host scans twice, waits on the first and ends as it does.
+  let taken = null;
   async function accept(code) {
     const answer = decodeDescription(code,{expect:'answer',mid:midOf(peer.localDescription?.sdp ?? '')});
-    if (peer.signalingState!=='have-local-offer') throw new Error('This invite already has a reply. Host a new game to pair again.');
-    await peer.setRemoteDescription(answer);
-    return connected(CONNECT_MS);
+    taken ??= peer.setRemoteDescription(answer).then(() => connected(CONNECT_MS), error => { taken = null; throw error; });
+    return taken;
   }
   // Waits for the peers to connect. If they cannot, closes this peer (leaving
   // `signal` alone, so the caller still reports the reason) and rejects.

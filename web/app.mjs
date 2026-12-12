@@ -120,11 +120,12 @@ function connected() {
 
 // A networked match: a lockstep link on its own Roc core, pumped by a short
 // timer so inputs keep flowing even when the display is not animating. The
-// display shows the link's latest frame.
-function configureChannels({control,inputs},role) {
+// display shows the link's latest frame. `ended` hears why the link ended,
+// when it ends itself.
+function configureChannels({control,inputs},role,ended) {
   const {core,coreMath}=rocModules;
   inputs.binaryType='arraybuffer';
-  const end=text=>{control.close();inputs.close();ui.status(text);};
+  const end=text=>{ended();control.close();inputs.close();ui.status(text);};
   const sendControl=data=>{
     if (control.readyState!=='open') return;
     if (control.bufferedAmount>262144) { control.close(); return; }
@@ -165,8 +166,13 @@ function configureChannels({control,inputs},role) {
   inputs.addEventListener('message',event=>{
     if (link===ownLink && !link.receiveInput(event.data)) end('An invalid game message ended the match. Pair again.');
   });
+  // Begins once both channels are open. A guest's channels are often open
+  // when it gets them, and may still fire `open` after: a second hello and
+  // a second pump timer, which nothing stops, would follow.
+  let begun=false;
   const begin=()=>{
-    if (link!==ownLink || control.readyState!=='open' || inputs.readyState!=='open') return;
+    if (begun || link!==ownLink || control.readyState!=='open' || inputs.readyState!=='open') return;
+    begun=true;
     link.open();
     pumpLink=()=>{
       const from=paced, to=input, direct=from[2]||to[2];
@@ -185,10 +191,10 @@ function configureChannels({control,inputs},role) {
 const linkTo=(kind,code)=>location.origin+location.pathname+'#'+kind+'='+code;
 
 function connect(role,code) {
-  let session;
+  let session, ended=false;
   try {
     session=newPair(role, channels=>{
-      configureChannels(channels,role);
+      configureChannels(channels,role,()=>{ended=true;});
       for (const channel of [channels.control,channels.inputs]) channel.addEventListener('close',()=>{
         if (pair===session && ready) {
           ready=false; clearInterval(pumpTimer); pumpTimer=0;
@@ -196,7 +202,9 @@ function connect(role,code) {
         }
       });
     }, connection=>{
-      if (pair!==session) return;
+      // A pairing that ended for a reason, as when the games are different
+      // builds, goes on saying why when the other device leaves.
+      if (pair!==session || ended) return;
       if (connection==='failed'||connection==='disconnected') {
         if (connection==='failed') ready=false;
         ui.connection(connection);
