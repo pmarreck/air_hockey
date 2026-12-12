@@ -55,5 +55,5 @@ export function reportScores(report) {
 // A state is {tick, score: [north, south], puck: [x, y, vx, vy, spin],
 // mallets, air, world}. A mallet is [x, y, lifted, carrying]: lifted is 1
 // while the paddle is in the air, and carrying is 1 while the puck is caught
-// under its rim. A target is [x, y], or [x, y, 1] while no finger is on the
-// table.
+// under its rim. A target is [x, y], or [x, y, 1] aimed lifted: no finger on the
+// table, or a mouse button held.

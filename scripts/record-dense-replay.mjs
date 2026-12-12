@@ -1,4 +1,4 @@
-// Records a dense replay fixture, such as tests/replay-dense-v4.json, from the
+// Records a dense replay fixture, such as tests/replay-lift-v5.json, from the
 // shipped Roc core:
 // seeded spans that mostly aim each mallet at the puck, so mallets, posts and
 // rails are hit often, with a checkpoint digest after every span.
@@ -7,8 +7,9 @@
 //     node scripts/record-dense-replay.mjs tests/replay-dense-v4.json dense-v4
 //
 // With `lift` after the version, players also lift their paddles, fly them
-// over the puck and set them down partly over it, so it records lifting,
-// landing and carrying (tests/replay-lift-v4.json). With `world`, it records
+// over the puck, carry them through the air as a held mouse button does, and
+// set them down partly over it, so it records lifting, flying, landing and
+// carrying (tests/replay-lift-v5.json). With `world`, it records
 // on a table with every setting changed (tests/replay-world-v4.json), and the
 // fixture keeps those settings.
 //
@@ -45,6 +46,8 @@ const aim = (state, north) => {
     const [mx, my, up] = state.mallets[north ? 0 : 1];
     // Lift, or while lifted come down partly over the puck to carry it.
     if (random() < .2) return [round(mx), round(my), 1];
+    // While lifted, carry it through the air to a spot on its half.
+    if (up && random() < .3) return [round(random() * TABLE.width), round(north ? random() * TABLE.middleY : TABLE.middleY + random() * TABLE.middleY), 1];
     if (up && onSide && random() < .6) {
       const angle = random() * 2 * Math.PI, reach = .06 + random() * .07;
       return [round(x + Math.cos(angle) * reach), round(y + Math.sin(angle) * reach)];

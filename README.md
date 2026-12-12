@@ -22,7 +22,8 @@ above your fingertip, toward the other player, so your finger does not hide
 it; near your own end it comes back under your finger, so you can still reach
 the end wall. With a mouse or trackpad, no press is needed: the paddle follows
 the pointer anywhere over the table. Hold the button down and the paddle
-lifts; let go and it comes down where the pointer is. A click on the table
+lifts, and the mouse carries it through the air, over the puck, at its usual
+top speed; let go and it comes down. A click on the table
 takes the mouse for the game (pointer lock): the pointer hides and stays on
 the table, and the paddle moves as far as the mouse does, stopping at the
 walls and the middle line. Press Esc to let go of the mouse, which pauses
@@ -185,7 +186,8 @@ paddle: pressed into a corner, the puck stays there, still, and squeezed
 between the paddles it is held. A puck at rest against an end wall, where no
 paddle can get behind it, is fetched by setting a lifted paddle down on it
 and dragging it out, as the practice opponent does. A lifted paddle touches
-nothing. A paddle set
+nothing and flies toward its aim at its usual top speed: a finger lifting
+leaves it where it is, and a held mouse button carries it. A paddle set
 down with the puck under part of it carries the puck at its own velocity until
 it lifts, when the puck slides off at that speed. Each player's input carries
 their air switch, and the air is on while the two switches agree. The air level
@@ -208,8 +210,9 @@ the puck, or a puck at rest against a side rail on the middle line would be out
 of every paddle's reach. A won match stands still while its clock runs on, so
 a lockstep session goes on confirming ticks after the last goal. Recorded
 replays in `tests/` pin its exact results, one of them on a table with every
-setting changed. The v4 replays were recorded from the Roc core itself, as
-were the v3 ones before paddles stopped against a held puck; the v1 and v2
+setting changed. The v5 lifting replay and the v4 replays, which version 5
+plays identically, were recorded from the Roc core itself, as were the v3 ones
+before paddles stopped against a held puck; the v1 and v2
 ones came from an independent JavaScript copy of the physics, retired once
 the Roc core matched it bit for bit. The earlier versions' replays stay in
 `tests/fixtures`.

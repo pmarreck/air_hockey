@@ -1,6 +1,7 @@
 // Lifting the paddle. With no finger on the table the paddle lifts where it
-// is and passes over the puck. It flies to where the finger next goes down at
-// its usual top speed, and lands there. Set down partly over the puck, it
+// is and passes over the puck. A lifted paddle flies at its usual top speed to
+// where it is aimed, as a held mouse button carries it, and lands where the
+// finger next goes down or the button comes up. Set down partly over the puck, it
 // carries the puck until it lifts again, as players free a stuck puck on a
 // real table, in the shipped Roc core.
 import assert from 'node:assert/strict';
@@ -22,12 +23,13 @@ function run(physics, state, ticks, south) {
 }
 const at = (puck, south) => ({...newMatch(), puck, mallets: [[...away, 0, 0], south]});
 
-test(`a lifted paddle stays where it lifted and the puck slides under it`, () => {
+test(`a paddle lifted where it is stays there and the puck slides under it`, () => {
   // The puck heads straight at the south paddle.
   const start = at([.61, 1.4, 0, 2, 0], [.61, 2.0, 0, 0]);
   const down = run(physics, start, 60, () => [.61, 2.0]);
   assert.ok(down.at(-1).puck[3] < 0, 'a paddle on the table turns the puck back');
-  const lifted = run(physics, start, 60, () => [.3, 1.5, UP]);
+  // A finger lifting leaves the paddle aimed where it was.
+  const lifted = run(physics, start, 60, () => [.61, 2.0, UP]);
   assert.deepEqual(lifted[1].mallets[1], [.61, 2.0, 1, 0], 'it lifts at once, where it was');
   assert.ok(lifted.every(state => state.mallets[1][0] === .61 && state.mallets[1][1] === 2.0), 'with no finger it does not move');
   assert.ok(lifted.at(-1).puck[3] > 0 && lifted.at(-1).puck[1] > 2.0, 'the puck slides on under it');
@@ -44,6 +46,21 @@ test(`a lifted paddle flies over the puck at top speed and lands where the finge
   assert.deepEqual(states.at(-1).puck.slice(0, 2), [.61, 1.6], 'never touched the puck it flew over');
   const hover = run(physics, at([.61, 1.6, 0, 0, 0], [.4, 1.9, 1, 0]), 1, () => [.4, 1.9]);
   assert.deepEqual(hover[1].mallets[1], [.4, 1.9, 0, 0], 'a finger on the spot it hovers over sets it down at once');
+});
+
+test(`a lifted paddle follows its aim in the air, over the puck, until it is set down`, () => {
+  // Lifted at the near end, with the puck between it and where a held mouse
+  // button carries it.
+  const start = at([.61, 1.6, 0, 0, 0], [.61, 2.0, 1, 0]);
+  const states = run(physics, start, 40, () => [.61, 1.3, UP]);
+  assert.ok(states.every(state => state.mallets[1][2] === 1), 'it stays in the air while aimed lifted');
+  // 0.7 m at 6.4 m/s takes 13 ticks.
+  const there = states.findIndex(state => Math.abs(state.mallets[1][1] - 1.3) < 1e-9);
+  assert.ok(there >= 13 && there <= 15, `flies there at top speed: tick ${there}`);
+  assert.ok(Math.abs(states.at(-1).mallets[1][0] - .61) < 1e-9 && Math.abs(states.at(-1).mallets[1][1] - 1.3) < 1e-9, 'and stays over its aim');
+  assert.deepEqual(states.at(-1).puck.slice(0, 2), [.61, 1.6], 'never touched the puck it flew over');
+  const set = physics.step(states.at(-1), [away, [.61, 1.3]]);
+  assert.equal(set.mallets[1][2], 0, 'the button coming up sets it down at once');
 });
 
 test(`set down partly over a stuck puck, the paddle carries it out and lets go when lifted`, () => {

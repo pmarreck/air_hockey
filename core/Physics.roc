@@ -309,17 +309,15 @@ clamp : F64, F64, F64 -> F64
 clamp = |value, low, high| fmin(fmax(value, low), high)
 
 ## Move a mallet toward its target, spreading the tick's move evenly over
-## the time left in the tick so it meets the puck at its actual speed. With
-## no finger on the table the paddle lifts where it is, letting go of any
-## puck under its rim. A lifted paddle flies to the next place a finger goes
-## down at its usual top speed, over the puck, and lands when it gets there:
-## at once on the spot it hovers over, or at the end of the tick (`last`) in
-## which it arrives.
+## the time left in the tick so it meets the puck at its actual speed. A
+## target aimed lifted lifts the paddle at once, letting go of any puck under
+## its rim, and the paddle flies to its aim at its usual top speed, over the
+## puck: a finger lifting aims it where it is, and a held mouse button carries
+## it. Aimed down again, it lands when it gets there: at once on the spot it
+## hovers over, or at the end of the tick (`last`) in which it arrives.
 striker! : Physics.Mallet, Physics.Target, Bool, F64, Bool, Derived => Motion
 striker! = |pos, target, north, time_left, last, table| {
-	if target.lifted {
-		return { x: pos.x, y: pos.y, vx: 0.0, vy: 0.0, lifted: Bool.True, carrying: Bool.False, landed: Bool.False }
-	}
+	carrying = pos.carrying and !target.lifted
 	top = table.world.paddle_top
 	x = clamp(target.x, table.world.mr, table.outer_mallet)
 	y = if (north) clamp(target.y, table.world.mr, table.max_north) else clamp(target.y, table.min_south, table.south_limit)
@@ -327,14 +325,14 @@ striker! = |pos, target, north, time_left, last, table| {
 	dy = sub!(y, pos.y)
 	distance = CoreMath.hypot!(dx, dy)
 	if distance.is_zero() {
-		return { x: pos.x, y: pos.y, vx: 0.0, vy: 0.0, lifted: Bool.False, carrying: pos.carrying, landed: pos.lifted }
+		return { x: pos.x, y: pos.y, vx: 0.0, vy: 0.0, lifted: target.lifted, carrying, landed: pos.lifted and !target.lifted }
 	}
 	needed = div!(distance, time_left)
 	speed = clamp(needed, 0.0, top)
 	vx = mul!(div!(dx, distance), speed)
 	vy = mul!(div!(dy, distance), speed)
-	lands = pos.lifted and last and needed <= top
-	{ x: add!(pos.x, mul!(vx, h)), y: add!(pos.y, mul!(vy, h)), vx, vy, lifted: pos.lifted and !lands, carrying: pos.carrying, landed: lands }
+	lands = pos.lifted and !target.lifted and last and needed <= top
+	{ x: add!(pos.x, mul!(vx, h)), y: add!(pos.y, mul!(vy, h)), vx, vy, lifted: target.lifted or (pos.lifted and !lands), carrying, landed: lands }
 }
 
 ## Whether the puck overlaps a paddle, so a paddle set down there holds it.

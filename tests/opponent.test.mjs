@@ -133,6 +133,28 @@ test('the opponent fetches a puck resting against its end wall, carrying it clea
   }
 });
 
+// The opponent sees the table late, but its paddle lifts where the paddle is
+// now: a lifted paddle flies to its aim (core/Physics.roc).
+test('the opponent lifts its paddle where it is, not where it last saw it', () => {
+  const {puck: r} = newMatch().world;
+  let late = 0;
+  for (const name of LEVEL_NAMES) {
+    const cpu = opponent(physics.bot, name, HZ, {ready: 0});
+    // Its paddle sweeps across its end, and after half a second a puck comes
+    // to rest against its end wall.
+    let lifted = null;
+    for (let tick = 0; tick < HZ * 2 && !lifted; tick++) {
+      const paddle = [.2 + tick * .004, .34, 0, 0], puck = tick < HZ / 2 ? [.61, 1.8, 0, 0, 0] : [.61, r, 0, 0, 0];
+      const aim = cpu.target({...newMatch(), tick, puck, mallets: [paddle, [...parked, 0, 0]]});
+      if (aim[2]) lifted = {aim, paddle, tick};
+    }
+    assert.ok(lifted, `${name} lifts its paddle to fetch the puck`);
+    assert.deepEqual(lifted.aim, [...lifted.paddle.slice(0, 2), 1], `${name} lifts where its paddle is, at tick ${lifted.tick}`);
+    late = Math.max(late, lifted.tick - HZ / 2);
+  }
+  assert.ok(late > 0, 'some level sees the puck come to rest late');
+});
+
 test('the opponent holds back at the start of a match and after each goal, guarding but not attacking', () => {
   // A resting puck on the opponent's half, which it would otherwise go for at once.
   const cpu = opponent(physics.bot, 'pro', HZ);

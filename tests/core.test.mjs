@@ -79,8 +79,9 @@ test('the Roc core reproduces the dense collision replay', () => {
 });
 
 // Recorded by scripts/record-dense-replay.mjs in its lift mode: paddles lift,
-// fly over the puck, land partly over it and carry it, checked after every span.
-const lift = await recorded('replay-lift-v4.json');
+// fly over the puck and through the air to their aim, land partly over it and
+// carry it, checked after every span.
+const lift = await recorded('replay-lift-v5.json');
 
 test('the Roc core reproduces the lifting and carrying replay', () => {
   assert.equal(lift.checkpoints.length, lift.spans.length + 1);

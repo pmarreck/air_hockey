@@ -375,11 +375,11 @@ document.addEventListener('close',event=>{
 const FINGER=36;
 const aimAt=event=>rink.target(event.clientX,event.clientY,side,state.world,event.pointerType==='touch'?FINGER:0);
 // A mouse, a trackpad's included, steers by hovering over the table, and
-// holding its left button lifts the paddle, which comes down where the mouse
-// is when the button comes up. A press on the table takes the mouse (pointer
-// lock): the pointer hides and stays on the table, and the paddle moves as
-// far as the mouse does, held where it can reach (see shift in
-// web/table.mjs). Esc, or anything else that lets go of the mouse during
+// holding its left button lifts the paddle, which the mouse then carries
+// through the air until the button comes up. A press on the table takes the
+// mouse (pointer lock): the pointer hides and stays on the table, and the
+// paddle moves as far as the mouse does, held where it can reach (see shift
+// in web/table.mjs). Esc, or anything else that lets go of the mouse during
 // play, pauses, and a press on the table takes it again and plays on. When
 // play stops for another reason the game lets go of the mouse itself, so the
 // pointer can reach the controls.
